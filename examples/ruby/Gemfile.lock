@@ -1,0 +1,23 @@
+PATH
+  remote: .
+  specs:
+    patchmap-ruby-example (1.0.0)
+      rack (~> 3.0)
+
+GEM
+  remote: https://rubygems.org/
+  specs:
+    rack (3.0.0)
+
+PLATFORMS
+  ruby
+
+DEPENDENCIES
+  patchmap-ruby-example!
+  rack (~> 3.0)
+
+CHECKSUMS
+  rack (3.0.0) sha256=8c1e9a1e7e2d1b7b1f4b6b7c8d9e0f1a2b3c4d5e6f708192a3b4c5d6e7f80912
+
+BUNDLED WITH
+   2.5.0
