@@ -15,6 +15,7 @@ import (
 
 	"github.com/cookiengineer/patchmap/internal/cdx"
 	"github.com/cookiengineer/patchmap/pkg/model"
+	"github.com/cookiengineer/patchmap/pkg/support/lsp"
 	"github.com/cookiengineer/patchmap/pkg/support/sbom"
 )
 
@@ -410,5 +411,132 @@ cp "$FIXTURE" "$out/$name.json"
 	}
 	if sbom.Main == nil || sbom.Main.Module != "example:fixture" {
 		t.Fatalf("unexpected main component: %#v", sbom.Main)
+	}
+}
+
+func TestRunLSPProfiles(t *testing.T) {
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"lsp", "profiles", "--format", "json"}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("lsp profiles exit %d, stderr: %s", code, stderr.String())
+	}
+	var profiles []lsp.Profile
+	if err := json.Unmarshal(stdout.Bytes(), &profiles); err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, profile := range profiles {
+		found[profile.Name] = true
+	}
+	for _, expected := range []string{"go", "java", "javascript", "typescript", "python"} {
+		if !found[expected] {
+			t.Fatalf("missing LSP profile %s: %#v", expected, found)
+		}
+	}
+}
+
+func setupE2EBreakingRepo(t *testing.T) (appDir string, zips map[string][]byte) {
+	t.Helper()
+	root := t.TempDir()
+	depDir := filepath.Join(root, "dep")
+	appDir = filepath.Join(root, "app")
+	v1Files := map[string]string{
+		"go.mod": "module example.com/dep\n\ngo 1.27.1\n",
+		"pkg/pkg.go": `package pkg
+
+func Used(value int) string { return "v1" }
+`,
+	}
+	v2Files := map[string]string{
+		"go.mod": "module example.com/dep\n\ngo 1.27.1\n",
+		"pkg/pkg.go": `package pkg
+
+func Used(value string) string { return "v2" }
+`,
+	}
+	zips = map[string][]byte{
+		"v1.0.0": buildModuleZip(t, "example.com/dep", "v1.0.0", v1Files),
+		"v1.1.0": buildModuleZip(t, "example.com/dep", "v1.1.0", v2Files),
+	}
+	for name, content := range v1Files {
+		writeTestFile(t, filepath.Join(depDir, filepath.FromSlash(name)), content)
+	}
+	writeTestFile(t, filepath.Join(appDir, "go.mod"), `module example.com/app
+
+go 1.27.1
+
+require example.com/dep v1.0.0
+
+replace example.com/dep => ../dep
+`)
+	writeTestFile(t, filepath.Join(appDir, "main.go"), `package main
+
+import "example.com/dep/pkg"
+
+func main() {
+	_ = pkg.Used(1)
+}
+`)
+	return appDir, zips
+}
+
+func TestRunLintBreakingGo(t *testing.T) {
+	appDir, zips := setupE2EBreakingRepo(t)
+	proxy := startFakeProxy(t, zips)
+	defer proxy.Close()
+	osvServer := startFakeOSV(t)
+	defer osvServer.Close()
+	t.Setenv("GOPROXY", proxy.URL)
+	t.Setenv("PATCHMAP_OSV_URL", osvServer.URL)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"lint", "--cache-dir", t.TempDir(), "--to", "example.com/dep@v1.1.0", appDir}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("lint exit %d, stdout: %s, stderr: %s", code, stdout.String(), stderr.String())
+	}
+	output := stdout.String()
+	if !strings.Contains(output, "main.go:6") || !strings.Contains(output, "breaking-signature") {
+		t.Fatalf("missing breaking diagnostic: %s", output)
+	}
+	if !strings.Contains(output, "func(value int) string") || !strings.Contains(output, "func(value string) string") {
+		t.Fatalf("missing old/new signatures: %s", output)
+	}
+}
+
+func TestRunLintSafeGo(t *testing.T) {
+	appDir, zips := setupE2ERepo(t)
+	proxy := startFakeProxy(t, zips)
+	defer proxy.Close()
+	osvServer := startFakeOSV(t)
+	defer osvServer.Close()
+	t.Setenv("GOPROXY", proxy.URL)
+	t.Setenv("PATCHMAP_OSV_URL", osvServer.URL)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"lint", "--cache-dir", t.TempDir(), "--to", "example.com/dep@v1.1.0", appDir}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("lint exit %d, stdout: %s, stderr: %s", code, stdout.String(), stderr.String())
+	}
+	if strings.Contains(stdout.String(), "error [") {
+		t.Fatalf("unexpected error diagnostic: %s", stdout.String())
+	}
+}
+
+func TestRunLintSecurity(t *testing.T) {
+	appDir, zips := setupE2ERepo(t)
+	proxy := startFakeProxy(t, zips)
+	defer proxy.Close()
+	osvServer := startFakeOSV(t)
+	defer osvServer.Close()
+	t.Setenv("GOPROXY", proxy.URL)
+	t.Setenv("PATCHMAP_OSV_URL", osvServer.URL)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"lint", "--cache-dir", t.TempDir(), "--security", "--to", "example.com/dep@v1.1.0", appDir}, &stdout, &stderr)
+	if code != 1 {
+		t.Fatalf("lint exit %d, stdout: %s, stderr: %s", code, stdout.String(), stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "vulnerability-reachable") || !strings.Contains(stdout.String(), "GO-TEST-1") {
+		t.Fatalf("missing vulnerability diagnostic: %s", stdout.String())
 	}
 }

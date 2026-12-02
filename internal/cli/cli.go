@@ -45,6 +45,10 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runDiff(args[1:], stdout, stderr)
 	case "scan":
 		return runScan(args[1:], stdout, stderr)
+	case "lint":
+		return runLint(args[1:], stdout, stderr)
+	case "lsp":
+		return runLSP(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n", args[0])
 		printUsage(stderr)
@@ -62,6 +66,8 @@ Usage:
   patchmap inspect <module>@<version>
   patchmap diff [flags] <module> <from> <to>
   patchmap scan [flags] <path>
+  patchmap lint [flags] <path>
+  patchmap lsp <profiles|symbols|references> [flags]
 
 Commands:
   version   Print the patchmap version
@@ -70,6 +76,8 @@ Commands:
   inspect   Print the exported API snapshot of a module release
   diff      Compare exported APIs of two module releases
   scan      Analyse upgrade candidates for a repository or SBOM
+  lint      Report source locations that block an upgrade
+  lsp       Language-server symbol and usage inspection
 
 Run "patchmap <command> --help" for command-specific flags.
 `)
@@ -311,6 +319,15 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	sbomPath := set.String("sbom", "", "existing CycloneDX SBOM file, or auto")
 	repoDir := set.String("repo", "", "repository directory for usage analysis (with --sbom)")
 	generator := set.String("generator", "auto", "SBOM generator when no --sbom is supplied: auto, go, maven, gradle, npm, python")
+	targets := make(map[string]string)
+	set.Func("to", "candidate version to scan, as module@version (repeatable)", func(value string) error {
+		modulePath, version, err := splitModuleVersion(value)
+		if err != nil {
+			return err
+		}
+		targets[modulePath] = version
+		return nil
+	})
 	format := set.String("format", "text", "output format: text, json, or md")
 	failOn := set.String("fail-on", "none", "exit 1 on: none, breaking, or vulnerability")
 	includeTests := set.Bool("include-tests", false, "include test files in usage analysis")
@@ -362,6 +379,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		IncludeTests:      *includeTests,
 		IncludePrerelease: *includePrerelease,
 		SecurityOnly:      *securityOnly,
+		Targets:           targets,
 	})
 	if err != nil {
 		fmt.Fprintf(stderr, "scan: %v\n", err)

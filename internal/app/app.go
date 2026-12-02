@@ -40,6 +40,7 @@ type ScanOptions struct {
 	IncludePrerelease bool
 	SecurityOnly      bool
 	Patterns          []string
+	Targets           map[string]string
 }
 
 // New creates an engine with native Go support and OSV.
@@ -233,6 +234,13 @@ func (e *Engine) Scan(ctx context.Context, sbom *model.SBOM, repoDir string, opt
 			IncludePrerelease: opts.IncludePrerelease,
 			SecurityOnly:      opts.SecurityOnly,
 		})
+		if target, ok := opts.Targets[component.Module]; ok && target != "" {
+			if candidate, found := releaseByVersion(releases, target); found {
+				candidates = []model.Release{candidate}
+			} else {
+				candidates = []model.Release{{Module: component.Module, Version: target}}
+			}
+		}
 		for _, candidate := range candidates {
 			recommendation, err := e.evaluateCandidate(ctx, component, candidate, currentFindings, usageIndex)
 			if err != nil {
@@ -345,6 +353,15 @@ func filterDiff(apiDiff *model.APIDiff, usageIndex *model.UsageIndex) *model.API
 		}
 	}
 	return &filtered
+}
+
+func releaseByVersion(releases []model.Release, version string) (model.Release, bool) {
+	for _, candidate := range releases {
+		if candidate.Version == version {
+			return candidate, true
+		}
+	}
+	return model.Release{}, false
 }
 
 func fixedVersions(findings []model.Finding) []string {

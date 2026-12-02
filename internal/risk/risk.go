@@ -97,8 +97,9 @@ func Evaluate(input Input) model.Recommendation {
 	for _, finding := range currentFindings {
 		if finding.Reachability == model.ReachabilityUsed {
 			recommendation.Reasons = append(recommendation.Reasons, model.Reason{
-				Code:    "vulnerability-reachable",
-				Message: fmt.Sprintf("%s affects a symbol used by the repository", finding.ID),
+				Code:      "vulnerability-reachable",
+				Message:   fmt.Sprintf("%s affects a symbol used by the repository", finding.ID),
+				Locations: finding.Locations,
 			})
 		}
 	}
@@ -174,11 +175,13 @@ func AnnotateFindings(findings []model.Finding, usage *model.UsageIndex) []model
 		if usage != nil {
 			used := false
 			for _, symbol := range finding.AffectedSymbols {
-				if len(usage.Symbols[symbol.Key()]) > 0 {
+				refs := usage.Symbols[symbol.Key()]
+				if len(refs) > 0 {
 					used = true
-					break
+					copy.Locations = append(copy.Locations, refs...)
 				}
 			}
+			copy.Locations = dedupeUsageRefs(copy.Locations)
 			switch {
 			case used:
 				copy.Reachability = model.ReachabilityUsed
@@ -192,6 +195,26 @@ func AnnotateFindings(findings []model.Finding, usage *model.UsageIndex) []model
 		}
 		result = append(result, copy)
 	}
+	return result
+}
+
+func dedupeUsageRefs(refs []model.UsageRef) []model.UsageRef {
+	seen := make(map[string]bool)
+	result := make([]model.UsageRef, 0, len(refs))
+	for _, ref := range refs {
+		key := ref.Symbol.Key() + ":" + ref.File + ":" + fmt.Sprint(ref.Line) + ":" + fmt.Sprint(ref.Column)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		result = append(result, ref)
+	}
+	sort.Slice(result, func(i, j int) bool {
+		if result[i].File == result[j].File {
+			return result[i].Line < result[j].Line
+		}
+		return result[i].File < result[j].File
+	})
 	return result
 }
 
