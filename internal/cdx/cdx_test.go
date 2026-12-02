@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"testing"
 
+	cyclonedx "github.com/CycloneDX/cyclonedx-go"
+
 	"github.com/cookiengineer/patchmap/pkg/model"
 )
 
@@ -81,5 +83,40 @@ func TestModelBOMRoundTrip(t *testing.T) {
 	}
 	if _, err := Decode(&xmlBuffer, FormatXML); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestToModelEcosystemPURLs(t *testing.T) {
+	bom := cyclonedx.NewBOM()
+	components := []cyclonedx.Component{
+		{
+			Type:       cyclonedx.ComponentTypeLibrary,
+			Name:       "commons-lang3",
+			Version:    "3.12.0",
+			PackageURL: "pkg:maven/org.apache.commons/commons-lang3@3.12.0",
+			BOMRef:     "pkg:maven/org.apache.commons/commons-lang3@3.12.0",
+		},
+		{
+			Type:       cyclonedx.ComponentTypeLibrary,
+			Name:       "animation",
+			Version:    "12.3.1",
+			PackageURL: "pkg:npm/%40angular/animation@12.3.1",
+			BOMRef:     "pkg:npm/%40angular/animation@12.3.1",
+		},
+	}
+	bom.Components = &components
+	sbom := ToModel(bom)
+	if len(sbom.Components) != 2 {
+		t.Fatalf("unexpected components: %#v", sbom.Components)
+	}
+	byModule := map[string]model.Component{}
+	for _, component := range sbom.Components {
+		byModule[component.Module] = component
+	}
+	if byModule["org.apache.commons:commons-lang3"].Ecosystem != model.EcosystemJava {
+		t.Fatalf("maven component not normalised: %#v", byModule)
+	}
+	if byModule["@angular/animation"].Ecosystem != model.EcosystemNPM {
+		t.Fatalf("npm component not normalised: %#v", byModule)
 	}
 }

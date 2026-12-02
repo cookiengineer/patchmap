@@ -60,3 +60,16 @@ github.com/google/uuid
 An addition-only release is a safe upgrade for this repository. patchmap can
 still report the new symbol so reviewers know what changed, but it does not
 invent a risk where the used API is unchanged.
+
+## Container demo
+
+Build from the repository root:
+
+```bash
+podman build -f examples/safe-upgrade/Containerfile -t patchmap-safe-upgrade .
+podman run --rm patchmap-safe-upgrade
+```
+
+The container includes the Go toolchain needed by `go/packages`, so the full
+scan runs without installing Go or patchmap locally. Network access is required
+for the Go module proxy.

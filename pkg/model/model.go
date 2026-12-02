@@ -5,10 +5,14 @@ package model
 type Ecosystem string
 
 const (
-	EcosystemGo   Ecosystem = "go"
-	EcosystemJava Ecosystem = "java"
-	EcosystemNPM  Ecosystem = "npm"
-	EcosystemPyPI Ecosystem = "pypi"
+	EcosystemGo       Ecosystem = "go"
+	EcosystemJava     Ecosystem = "java"
+	EcosystemNPM      Ecosystem = "npm"
+	EcosystemPyPI     Ecosystem = "pypi"
+	EcosystemCargo    Ecosystem = "cargo"
+	EcosystemNuGet    Ecosystem = "nuget"
+	EcosystemComposer Ecosystem = "composer"
+	EcosystemRubyGems Ecosystem = "gem"
 )
 
 // Scope is the CycloneDX component scope.

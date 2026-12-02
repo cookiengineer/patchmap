@@ -170,6 +170,14 @@ func EcosystemFromPURL(value string) model.Ecosystem {
 		return model.EcosystemNPM
 	case "pypi":
 		return model.EcosystemPyPI
+	case "cargo":
+		return model.EcosystemCargo
+	case "nuget":
+		return model.EcosystemNuGet
+	case "composer":
+		return model.EcosystemComposer
+	case "gem":
+		return model.EcosystemRubyGems
 	default:
 		return ""
 	}
@@ -235,6 +243,20 @@ func hasEdge(edges []model.Edge, from, to string) bool {
 	return false
 }
 
+func componentNameFromPURL(kind, path string) string {
+	switch kind {
+	case "maven":
+		// Maven purls use groupId/artifactId, while OSV and display use
+		// groupId:artifactId.
+		if index := strings.LastIndexByte(path, '/'); index >= 0 {
+			return path[:index] + ":" + path[index+1:]
+		}
+		return path
+	default:
+		return path
+	}
+}
+
 func componentToModel(component cyclonedx.Component) model.Component {
 	ecosystem := model.Ecosystem("")
 	module := component.Name
@@ -244,8 +266,8 @@ func componentToModel(component cyclonedx.Component) model.Component {
 			ecosystem = detected
 		}
 		if kind, path, purlVersion, _, err := ParsePURL(component.PackageURL); err == nil {
-			if kind == "golang" && path != "" {
-				module = path
+			if path != "" {
+				module = componentNameFromPURL(kind, path)
 			}
 			if purlVersion != "" {
 				version = purlVersion

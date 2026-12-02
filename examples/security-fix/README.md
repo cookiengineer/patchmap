@@ -81,3 +81,16 @@ can say not only “there is a CVE”, but also:
 - which candidate releases fix it;
 - whether upgrading to that release is compatible with the repository's usage;
 - whether a smaller patch release leaves the vulnerability in place.
+
+## Container demo
+
+Build from the repository root:
+
+```bash
+podman build -f examples/security-fix/Containerfile -t patchmap-security-fix .
+podman run --rm patchmap-security-fix
+```
+
+The container includes the Go toolchain needed by `go/packages`, so the full
+scan runs without installing Go or patchmap locally. Network access is required
+for the Go module proxy and OSV.

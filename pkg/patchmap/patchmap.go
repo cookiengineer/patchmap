@@ -11,6 +11,7 @@ import (
 	"github.com/cookiengineer/patchmap/internal/app"
 	"github.com/cookiengineer/patchmap/internal/config"
 	"github.com/cookiengineer/patchmap/pkg/model"
+	"github.com/cookiengineer/patchmap/pkg/support/sbom"
 )
 
 // Config contains runtime options shared by the library and CLI.
@@ -54,9 +55,20 @@ func New(cfg Config) (*Engine, error) {
 	return &Engine{inner: engine}, nil
 }
 
-// GenerateSBOM creates an SBOM for a local repository.
+// GenerateSBOM creates an SBOM for a local repository, auto-detecting the
+// ecosystem-specific generator.
 func (e *Engine) GenerateSBOM(ctx context.Context, dir string) (*model.SBOM, error) {
 	return e.inner.GenerateSBOM(ctx, dir)
+}
+
+// GenerateSBOMWith creates an SBOM using a named generator.
+func (e *Engine) GenerateSBOMWith(ctx context.Context, dir, generator string) (*sbom.Result, error) {
+	return e.inner.GenerateSBOMWith(ctx, dir, generator)
+}
+
+// LocateSBOMs finds existing CycloneDX documents in a project tree.
+func (e *Engine) LocateSBOMs(ctx context.Context, dir string) ([]sbom.Candidate, error) {
+	return e.inner.LocateSBOMs(ctx, dir)
 }
 
 // Inspect returns the exported API snapshot for a module release.

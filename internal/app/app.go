@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
+	"strings"
 
 	"github.com/cookiengineer/patchmap/internal/cache"
 	"github.com/cookiengineer/patchmap/internal/config"
@@ -17,6 +18,11 @@ import (
 	"github.com/cookiengineer/patchmap/pkg/model"
 	"github.com/cookiengineer/patchmap/pkg/support"
 	"github.com/cookiengineer/patchmap/pkg/support/golang"
+	"github.com/cookiengineer/patchmap/pkg/support/gradle"
+	"github.com/cookiengineer/patchmap/pkg/support/maven"
+	"github.com/cookiengineer/patchmap/pkg/support/npm"
+	"github.com/cookiengineer/patchmap/pkg/support/python"
+	"github.com/cookiengineer/patchmap/pkg/support/sbom"
 )
 
 // Engine is the language-neutral analysis engine.
@@ -25,6 +31,7 @@ type Engine struct {
 	Cache     *cache.Store
 	Ecosystem support.EcosystemSupport
 	OSV       *osv.Client
+	SBOMs     *sbom.Manager
 }
 
 // ScanOptions controls a scan.
@@ -58,18 +65,68 @@ func New(cfg config.Config) (*Engine, error) {
 		Cache:     store,
 		Ecosystem: goSupport,
 		OSV:       osvClient,
+		SBOMs: sbom.NewManager(
+			maven.New(),
+			gradle.New(),
+			npm.New(),
+			python.New(),
+		),
 	}, nil
 }
 
-// GenerateSBOM creates an SBOM for a local repository.
+// GenerateSBOM creates an SBOM for a local repository, auto-detecting the
+// ecosystem-specific generator.
 func (e *Engine) GenerateSBOM(ctx context.Context, dir string) (*model.SBOM, error) {
-	return e.Ecosystem.GenerateSBOM(ctx, support.Target{
-		Ecosystem: e.Ecosystem.Name(),
-		Dir:       dir,
-		Repository: &model.Repository{
-			Dir: dir,
-		},
+	result, err := e.GenerateSBOMWith(ctx, dir, "auto")
+	if err != nil {
+		return nil, err
+	}
+	return result.SBOM, nil
+}
+
+// GenerateSBOMWith creates an SBOM using a named generator. The value "auto"
+// uses the native Go generator when a go.mod is present, otherwise the first
+// matching external adapter.
+func (e *Engine) GenerateSBOMWith(ctx context.Context, dir, generator string) (*sbom.Result, error) {
+	generator = strings.ToLower(strings.TrimSpace(generator))
+	if generator == "" {
+		generator = "auto"
+	}
+	if generator == "go" || generator == "auto" {
+		detected, _ := e.Ecosystem.Detect(ctx, dir)
+		if detected {
+			value, err := e.Ecosystem.GenerateSBOM(ctx, support.Target{
+				Ecosystem: e.Ecosystem.Name(),
+				Dir:       dir,
+				Repository: &model.Repository{
+					Dir: dir,
+				},
+			})
+			if err != nil {
+				return nil, err
+			}
+			return &sbom.Result{SBOM: value, Tool: "native-go", Command: []string{"go", "list", "-m", "json", "all"}}, nil
+		}
+	}
+	if generator == "go" {
+		return nil, fmt.Errorf("go generator requested, but %s is not a Go module", dir)
+	}
+	if e.SBOMs == nil {
+		return nil, sbom.ErrNoGenerator
+	}
+	return e.SBOMs.Generate(ctx, dir, generator, sbom.Options{
+		CacheDir: e.Config.CacheDir,
+		Offline:  e.Config.Offline,
+		Timeout:  e.Config.Timeout,
 	})
+}
+
+// LocateSBOMs finds existing CycloneDX documents in a project tree.
+func (e *Engine) LocateSBOMs(ctx context.Context, dir string) ([]sbom.Candidate, error) {
+	if e.SBOMs == nil {
+		return nil, nil
+	}
+	return e.SBOMs.Locate(ctx, dir)
 }
 
 // Inspect returns the exported API snapshot for a module version.
@@ -117,17 +174,21 @@ func (e *Engine) Scan(ctx context.Context, sbom *model.SBOM, repoDir string, opt
 
 	var usageIndex *model.UsageIndex
 	if repoDir != "" {
-		repo := &model.Repository{Dir: repoDir, ModulePath: modulePath(sbom)}
-		analyzed, err := e.Ecosystem.AnalyzeUsage(ctx, repo, support.UsageOptions{
-			IncludeTests: opts.IncludeTests,
-			Patterns:     opts.Patterns,
-		})
-		if err != nil {
-			report.Warnings = append(report.Warnings, fmt.Sprintf("usage analysis failed: %v", err))
+		if sbom.Main != nil && sbom.Main.Ecosystem != "" && sbom.Main.Ecosystem != model.EcosystemGo {
+			report.Warnings = append(report.Warnings, fmt.Sprintf("usage analysis skipped: ecosystem %s is not supported yet", sbom.Main.Ecosystem))
 		} else {
-			usageIndex = analyzed
-			if len(analyzed.LoadErrors) > 0 {
-				report.Warnings = append(report.Warnings, fmt.Sprintf("usage analysis reported %d load errors", len(analyzed.LoadErrors)))
+			repo := &model.Repository{Dir: repoDir, ModulePath: modulePath(sbom)}
+			analyzed, err := e.Ecosystem.AnalyzeUsage(ctx, repo, support.UsageOptions{
+				IncludeTests: opts.IncludeTests,
+				Patterns:     opts.Patterns,
+			})
+			if err != nil {
+				report.Warnings = append(report.Warnings, fmt.Sprintf("usage analysis failed: %v", err))
+			} else {
+				usageIndex = analyzed
+				if len(analyzed.LoadErrors) > 0 {
+					report.Warnings = append(report.Warnings, fmt.Sprintf("usage analysis reported %d load errors", len(analyzed.LoadErrors)))
+				}
 			}
 		}
 	}

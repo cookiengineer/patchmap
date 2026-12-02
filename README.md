@@ -22,6 +22,22 @@ language-specific changes and their AST. Each of the supported
 languages have to be implemented in [pkg/support](./pkg/support)
 to fulfill the required public interfaces.
 
+## Language Support
+
+| Language | Adapter | Example |
+| --- | --- | --- |
+| Go | [golang](./pkg/support/golang) | [safe-upgrade](./examples/safe-upgrade) |
+| Java (Maven) | [maven](./pkg/support/maven) | [java-maven](./examples/java-maven) |
+| Java (Gradle) | [gradle](./pkg/support/gradle) | [java-gradle](./examples/java-gradle) |
+| JavaScript / TypeScript (npm) | [npm](./pkg/support/npm) | [npm](./examples/npm) |
+| Python | [python](./pkg/support/python) | [python](./examples/python) |
+
+Go currently has native SBOM, API, and usage analysis. Maven, Gradle, npm, and
+Python currently provide SBOM acquisition; their API/usage analysis will use the
+planned LSP integration. More Go use-case examples are available in
+[examples/breaking-api](./examples/breaking-api) and
+[examples/security-fix](./examples/security-fix).
+
 ## Building
 
 In order to build a dependency free standalone binary, you
@@ -54,7 +70,18 @@ patchmap scan .;
 
 # Analyse an existing SBOM without repository usage data.
 patchmap scan --sbom bom.json .;
+
+# Locate SBOMs already generated in a project tree.
+patchmap sbom --locate .;
+
+# Generate an SBOM with an external build-system adapter.
+patchmap sbom --generator maven .;
 ```
+
+External generators run the official CycloneDX tool inside the project without
+editing manifests or build scripts. Maven and Gradle write build artifacts, and
+npm/Python adapters prefer lockfiles/environments. The current adapters are
+`maven`, `gradle`, `npm`, and `python`; Go uses patchmap's native generator.
 
 Useful flags:
 
@@ -91,8 +118,10 @@ Runnable demos in the [examples](./examples) folder:
 - `examples/breaking-api` has a used function signature changed, so the upgrade is incompatible.
 - `examples/safe-upgrade` has an addition-only release that is compatible with the repository's usage.
 - `examples/security-fix` has a stable API with a known vulnerability and a compatible fixed release.
+- `examples/java-maven`, `examples/java-gradle`, `examples/npm`, and
+  `examples/python` demonstrate SBOM acquisition for the other adapters.
 
-Run all three with the helper script, which also demonstrates the usage of `patchmap` for this:
+Run all three Go examples with the helper script, which also demonstrates the usage of `patchmap` for this:
 
 ```bash
 cd /path/to/patchmap;

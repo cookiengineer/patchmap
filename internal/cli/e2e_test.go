@@ -15,6 +15,7 @@ import (
 
 	"github.com/cookiengineer/patchmap/internal/cdx"
 	"github.com/cookiengineer/patchmap/pkg/model"
+	"github.com/cookiengineer/patchmap/pkg/support/sbom"
 )
 
 func writeTestFile(t *testing.T, path, content string) {
@@ -327,5 +328,87 @@ func TestRunDoctor(t *testing.T) {
 		if !strings.Contains(stdout.String(), expected) {
 			t.Fatalf("doctor output missing %q: %s", expected, stdout.String())
 		}
+	}
+}
+
+func TestRunSBOMLocate(t *testing.T) {
+	appDir, _ := setupE2ERepo(t)
+	sbomPath := filepath.Join(appDir, "bom.json")
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"sbom", "--cache-dir", t.TempDir(), "--output", sbomPath, appDir}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("sbom exit %d, stderr: %s", code, stderr.String())
+	}
+	stdout.Reset()
+	stderr.Reset()
+	code = Run([]string{"sbom", "--locate", "--format", "json", appDir}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("locate exit %d, stderr: %s", code, stderr.String())
+	}
+	var candidates []sbom.Candidate
+	if err := json.Unmarshal(stdout.Bytes(), &candidates); err != nil {
+		t.Fatal(err)
+	}
+	if len(candidates) == 0 {
+		t.Fatalf("no SBOM candidates found: %s", stdout.String())
+	}
+	if candidates[0].Path != sbomPath {
+		t.Fatalf("unexpected candidate path %q, want %q", candidates[0].Path, sbomPath)
+	}
+}
+
+func TestRunSBOMWithMavenAdapter(t *testing.T) {
+	root := t.TempDir()
+	if err := os.WriteFile(filepath.Join(root, "pom.xml"), []byte("<project/>"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fixture := filepath.Join(t.TempDir(), "fixture.json")
+	fixtureBOM := `{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.7",
+  "version": 1,
+  "metadata": {
+    "component": {
+      "type": "application",
+      "bom-ref": "pkg:maven/example/fixture@1.0.0",
+      "name": "example/fixture",
+      "version": "1.0.0",
+      "purl": "pkg:maven/example/fixture@1.0.0"
+    }
+  },
+  "components": []
+}`
+	if err := os.WriteFile(fixture, []byte(fixtureBOM), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(root, "mvnw")
+	script := `#!/bin/sh
+out=""
+name=""
+for arg in "$@"; do
+  case "$arg" in
+    -DoutputDirectory=*) out="${arg#-DoutputDirectory=}" ;;
+    -DoutputName=*) name="${arg#-DoutputName=}" ;;
+  esac
+done
+mkdir -p "$out"
+cp "$FIXTURE" "$out/$name.json"
+`
+	if err := os.WriteFile(wrapper, []byte(script), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("FIXTURE", fixture)
+
+	var stdout, stderr bytes.Buffer
+	code := Run([]string{"sbom", "--cache-dir", t.TempDir(), "--generator", "auto", root}, &stdout, &stderr)
+	if code != 0 {
+		t.Fatalf("sbom exit %d, stderr: %s", code, stderr.String())
+	}
+	sbom, err := cdx.Decode(bytes.NewReader(stdout.Bytes()), cdx.FormatJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sbom.Main == nil || sbom.Main.Module != "example:fixture" {
+		t.Fatalf("unexpected main component: %#v", sbom.Main)
 	}
 }

@@ -1,1 +1,15 @@
 /bin/
+/patchmap
+*.test
+*.out
+coverage/
+.patchmap/
+/examples/*/breaking-demo
+/examples/*/safe-demo
+/examples/*/security-demo
+/examples/*/target/
+/examples/*/build/
+/examples/*/node_modules/
+/examples/*/.gradle/
+/examples/*/__pycache__/
+/examples/*/.venv/

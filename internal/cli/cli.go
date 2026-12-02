@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"time"
 
 	"github.com/cookiengineer/patchmap/internal/app"
 	"github.com/cookiengineer/patchmap/internal/cdx"
@@ -108,6 +109,9 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "goproxy: %s\n", cfg.GoProxy)
 	fmt.Fprintf(stdout, "osv: %s\n", cfg.OSVURL)
 	fmt.Fprintf(stdout, "offline: %t\n", cfg.Offline)
+	if engine.SBOMs != nil {
+		fmt.Fprintf(stdout, "sbom generators: %s\n", strings.Join(engine.SBOMs.Names(), ", "))
+	}
 	for _, name := range []string{"go", "git"} {
 		if path, err := findExecutable(name); err == nil {
 			fmt.Fprintf(stdout, "%s: %s\n", name, path)
@@ -126,6 +130,8 @@ func runSBOM(args []string, stdout, stderr io.Writer) int {
 	formatValue := set.String("format", "json", "output format: json or xml")
 	output := set.String("output", "-", "output file, or - for stdout")
 	mode := set.String("mode", "mod", "SBOM mode (only mod is supported)")
+	generator := set.String("generator", "auto", "SBOM generator: auto, go, maven, gradle, npm, python")
+	locate := set.Bool("locate", false, "locate existing SBOM files instead of generating one")
 	if err := set.Parse(args); err != nil {
 		return 2
 	}
@@ -149,11 +155,45 @@ func runSBOM(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "sbom: %v\n", err)
 		return 3
 	}
-	sbom, err := engine.GenerateSBOM(ctx, path)
+	if *locate {
+		candidates, err := engine.LocateSBOMs(ctx, path)
+		if err != nil {
+			fmt.Fprintf(stderr, "sbom: %v\n", err)
+			return 3
+		}
+		if strings.EqualFold(*formatValue, "json") {
+			encoder := json.NewEncoder(stdout)
+			encoder.SetIndent("", "  ")
+			if err := encoder.Encode(candidates); err != nil {
+				return 3
+			}
+			return 0
+		}
+		for _, candidate := range candidates {
+			fresh := "stale"
+			if candidate.Fresh {
+				fresh = "fresh"
+			}
+			tool := candidate.Tool
+			if tool == "" {
+				tool = "unknown"
+			}
+			fmt.Fprintf(stdout, "%s\t%s\t%s\t%s\t%s\n", candidate.Path, candidate.Format, tool, fresh, candidate.Modified.Format(time.RFC3339))
+			if candidate.Warning != "" {
+				fmt.Fprintf(stdout, "  warning: %s\n", candidate.Warning)
+			}
+		}
+		return 0
+	}
+	result, err := engine.GenerateSBOMWith(ctx, path, *generator)
 	if err != nil {
 		fmt.Fprintf(stderr, "sbom: %v\n", err)
 		return 3
 	}
+	for _, warning := range result.Warnings {
+		fmt.Fprintf(stderr, "warning: %s\n", warning)
+	}
+	sbom := result.SBOM
 	writer := stdout
 	var file *os.File
 	if *output != "-" {
@@ -268,8 +308,9 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("scan", flag.ContinueOnError)
 	set.SetOutput(stderr)
 	addCommonFlags(set, &cfg)
-	sbomPath := set.String("sbom", "", "existing CycloneDX SBOM file")
+	sbomPath := set.String("sbom", "", "existing CycloneDX SBOM file, or auto")
 	repoDir := set.String("repo", "", "repository directory for usage analysis (with --sbom)")
+	generator := set.String("generator", "auto", "SBOM generator when no --sbom is supplied: auto, go, maven, gradle, npm, python")
 	format := set.String("format", "text", "output format: text, json, or md")
 	failOn := set.String("fail-on", "none", "exit 1 on: none, breaking, or vulnerability")
 	includeTests := set.Bool("include-tests", false, "include test files in usage analysis")
@@ -299,7 +340,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	var sbom *model.SBOM
 	analysisDir := path
 	switch {
-	case *sbomPath != "":
+	case *sbomPath != "" && !strings.EqualFold(*sbomPath, "auto"):
 		sbom, err = readSBOM(*sbomPath)
 		if err != nil {
 			fmt.Fprintf(stderr, "scan: %v\n", err)
@@ -307,11 +348,15 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 		}
 		analysisDir = *repoDir
 	default:
-		sbom, err = engine.GenerateSBOM(ctx, path)
+		result, err := engine.GenerateSBOMWith(ctx, path, *generator)
 		if err != nil {
 			fmt.Fprintf(stderr, "scan: %v\n", err)
 			return 3
 		}
+		for _, warning := range result.Warnings {
+			fmt.Fprintf(stderr, "warning: %s\n", warning)
+		}
+		sbom = result.SBOM
 	}
 	report, err := engine.Scan(ctx, sbom, analysisDir, app.ScanOptions{
 		IncludeTests:      *includeTests,

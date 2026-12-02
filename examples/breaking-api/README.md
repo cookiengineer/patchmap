@@ -87,3 +87,16 @@ Patchmap does not only compare version numbers. It reports that the specific
 symbol this repository calls has an incompatible signature. Removing or changing
 unused symbols is reported separately and does not automatically make the
 upgrade unsafe for this repository.
+
+## Container demo
+
+Build from the repository root:
+
+```bash
+podman build -f examples/breaking-api/Containerfile -t patchmap-breaking-api .
+podman run --rm patchmap-breaking-api
+```
+
+The container includes the Go toolchain needed by `go/packages`, so the full
+scan runs without installing Go or patchmap locally. Network access is required
+for the Go module proxy and OSV.
