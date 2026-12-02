@@ -20,6 +20,10 @@ func TestExternalSBOM(t *testing.T) {
 		{example: "java-gradle", generator: "gradle", mainPURL: "pkg:maven/com.example/patchmap-gradle-example@1.0.0", component: "pkg:maven/org.slf4j/slf4j-api@2.0.13"},
 		{example: "npm", generator: "npm", mainPURL: "pkg:npm/patchmap-npm-example@1.0.0", component: "pkg:npm/lodash@4.17.21"},
 		{example: "python", generator: "python", component: "pkg:pypi/requests@2.31.0", allowNoMain: true},
+		{example: "cargo", generator: "cargo", mainPURL: "pkg:cargo/patchmap-cargo-example@1.0.0", component: "pkg:cargo/serde@1.0.200"},
+		{example: "nuget", generator: "nuget", mainPURL: "pkg:nuget/com.example.patchmap-nuget-example@1.0.0", component: "pkg:nuget/Newtonsoft.Json@13.0.3"},
+		{example: "composer", generator: "composer", mainPURL: "pkg:composer/patchmap/composer-example@1.0.0", component: "pkg:composer/monolog/monolog@3.6.0"},
+		{example: "ruby", generator: "gem", mainPURL: "pkg:gem/patchmap-ruby-example@1.0.0", component: "pkg:gem/rack@3.0.0"},
 	}
 	for _, test := range tests {
 		t.Run(test.example, func(t *testing.T) {

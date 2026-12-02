@@ -9,6 +9,36 @@ import (
 	"github.com/cookiengineer/patchmap/pkg/model"
 )
 
+func TestNewLSPProfiles(t *testing.T) {
+	tests := []struct {
+		example string
+		profile string
+	}{
+		{example: "cargo", profile: "rust"},
+		{example: "nuget", profile: "csharp"},
+		{example: "composer", profile: "php"},
+		{example: "ruby", profile: "ruby"},
+	}
+	for _, test := range tests {
+		t.Run(test.example, func(t *testing.T) {
+			image := manager.build(t, test.example)
+			result := manager.run(t, image, "lsp", "profiles")
+			if result.ExitCode != 0 {
+				t.Fatalf("lsp profiles exit %d\nstdout:\n%s\nstderr:\n%s", result.ExitCode, result.Stdout, result.Stderr)
+			}
+			found := false
+			for _, line := range strings.Split(result.Stdout, "\n") {
+				if strings.HasPrefix(strings.TrimSpace(line), test.profile+" ") && strings.Contains(line, "available") {
+					found = true
+				}
+			}
+			if !found {
+				t.Fatalf("profile %s not available:\n%s", test.profile, result.Stdout)
+			}
+		})
+	}
+}
+
 func TestLSP(t *testing.T) {
 	tests := []struct {
 		example   string

@@ -25,6 +25,7 @@ instead.
 - Go lint diagnostics with exact file/line/column and old/new signatures.
 - Reachable vulnerability mapping through `lint --security`.
 - Maven, Gradle, npm, and Python SBOM acquisition.
+- Cargo, NuGet, Composer, and RubyGems manifest SBOM acquisition.
 - LSP profile availability and symbol extraction in each language container.
 - LSP references mapping back to the example source.
 - Non-Go LSP linting with the TypeScript source-pair example.
