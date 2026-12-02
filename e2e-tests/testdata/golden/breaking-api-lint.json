@@ -1,0 +1,16 @@
+[
+  {
+    "file": "main.go",
+    "line": 13,
+    "column": 26,
+    "severity": "error",
+    "code": "breaking-signature",
+    "message": "golang.org/x/text/message/pipeline:Extract changed and is used by the repository: signature changed; implementation body changed; upgrade golang.org/x/text v0.3.0 -> v0.3.1",
+    "old": "func(c *Config) (*Locale, error)",
+    "new": "func(c *Config) (*State, error)",
+    "details": [
+      "signature changed",
+      "implementation body changed"
+    ]
+  }
+]
