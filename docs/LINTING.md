@@ -113,7 +113,7 @@ Flags:
 
 | Flag | Meaning |
 | --- | --- |
-| `--profile` | `go`, `java`, `javascript`, `typescript`, or `python` |
+| `--profile` | `go`, `java`, `javascript`, `typescript`, `python`, `rust`, `csharp`, `php`, or `ruby` |
 | `--module` | Module/package identity used in symbol keys |
 | `--from-source` | Current dependency source directory |
 | `--to-source` | Candidate dependency source directory |
@@ -130,10 +130,14 @@ The provider:
 Current status:
 
 - TypeScript source-pair linting is covered by container E2E tests.
-- The same mechanism is available for Java, JavaScript, and Python profiles.
+- The same mechanism is available for Java, JavaScript, Python, Rust, C#, PHP,
+  and Ruby profiles.
 - Java is experimental because jdtls requires a resolved project/classpath.
-- Automatic npm/Maven/PyPI source fetching is not implemented yet, so non-Go
-  linting currently requires explicit source directories.
+- C# is experimental because csharp-ls requires a restored project.
+- PHP and Ruby symbol visibility is heuristic.
+- Cargo, Composer, and RubyGems `scan` fetch dependency sources automatically.
+  Maven, npm, PyPI, and NuGet source-pair linting still uses explicit source
+  directories.
 
 ## Flags
 
@@ -211,6 +215,8 @@ podman run --rm patchmap-lsp-typescript
 - Go diagnostics are stronger than LSP-based non-Go diagnostics.
 - Language-server hover and reference quality varies.
 - LSP source-pair linting needs explicit current/candidate source trees.
-- Full non-Go `scan` and automatic source fetching are still pending.
+- Cargo, Composer, and RubyGems `scan` can fetch sources automatically; their
+  LSP servers must be installed.
+- NuGet assembly API diffing is not supported yet.
 
 See [SCANNING.md](./SCANNING.md) for SBOM, release, and scan details.

@@ -31,9 +31,11 @@ repository or SBOM
 ```
 
 Go uses native `go/packages`, AST extraction, and the Go module proxy.
-Maven, Gradle, npm, and Python use external CycloneDX adapters for SBOM
-acquisition. LSP profiles provide symbol and reference inspection for Go, Java,
-JavaScript, TypeScript, and Python.
+Cargo, NuGet, Composer, and RubyGems have native manifest SBOM generators and
+optional official CycloneDX adapters. Maven, Gradle, npm, and Python use
+external CycloneDX adapters for SBOM acquisition. LSP profiles provide symbol
+and reference inspection for Go, Java, JavaScript, TypeScript, Python, Rust, C#,
+PHP, and Ruby.
 
 ## Quick start
 
@@ -83,6 +85,18 @@ patchmap sbom --generator maven  ./examples/java-maven
 patchmap sbom --generator gradle ./examples/java-gradle
 patchmap sbom --generator npm    ./examples/npm
 patchmap sbom --generator python ./examples/python
+
+# Native manifest adapters (read-only, no toolchain execution)
+patchmap sbom --generator cargo    ./examples/cargo
+patchmap sbom --generator nuget    ./examples/nuget
+patchmap sbom --generator composer ./examples/composer
+patchmap sbom --generator gem      ./examples/ruby
+
+# Official CycloneDX tool adapters
+patchmap sbom --generator cyclonedx-cargo    ./examples/cargo
+patchmap sbom --generator cyclonedx-dotnet   ./examples/nuget
+patchmap sbom --generator cyclonedx-composer ./examples/composer
+patchmap sbom --generator cyclonedx-ruby     ./examples/ruby
 ```
 
 Behavior:
@@ -91,6 +105,15 @@ Behavior:
 - **Gradle** generates a temporary init script and applies the CycloneDX Gradle plugin.
 - **npm** runs `cyclonedx-npm` with `--package-lock-only` and a temporary output file.
 - **Python** runs `cyclonedx-py` against requirements, Poetry, Pipenv, or a virtual environment.
+- **Cargo** parses `Cargo.toml` and `Cargo.lock` without executing Cargo.
+- **NuGet** parses `packages.lock.json` and project files without executing `dotnet`.
+- **Composer** parses `composer.json` and `composer.lock` without executing Composer.
+- **RubyGems** parses `Gemfile.lock` and gemspec metadata without executing Bundler.
+- **`cyclonedx-cargo`** runs `cargo-cyclonedx`; it writes a temporary BOM next
+  to `Cargo.toml`, which patchmap removes after reading.
+- **`cyclonedx-dotnet`** runs the `dotnet-CycloneDX` global tool.
+- **`cyclonedx-composer`** runs the `CycloneDX:make-sbom` Composer plugin.
+- **`cyclonedx-ruby`** runs the `cyclonedx-ruby` gem.
 
 Generators write build artifacts where required, but do not modify manifests or
 build scripts. External tools and build systems are trusted executables.
@@ -116,8 +139,9 @@ manifests and lockfiles.
 
 ## Release and candidate selection
 
-For each supported component, patchmap lists published versions, removes
-retracted and pseudo versions, and selects:
+For each supported component, patchmap lists published versions using the
+ecosystem's native version ordering, removes retracted and pseudo versions, and
+selects:
 
 - the smallest versions that satisfy known vulnerability fixes;
 - the latest patch in the current minor line;
@@ -166,13 +190,20 @@ patchmap lsp hover --profile typescript \
 
 Profiles:
 
-| Profile | Server |
-| --- | --- |
-| `go` | `gopls serve` |
-| `java` | `jdtls` |
-| `javascript` | `typescript-language-server --stdio` |
-| `typescript` | `typescript-language-server --stdio` |
-| `python` | `pyright-langserver --stdio` |
+| Profile | Server | Ecosystem |
+| --- | --- | --- |
+| `go` | `gopls serve` | Go |
+| `java` | `jdtls` | Java |
+| `javascript` | `typescript-language-server --stdio` | npm |
+| `typescript` | `typescript-language-server --stdio` | npm |
+| `python` | `pyright-langserver --stdio` | PyPI |
+| `rust` | `rust-analyzer` | Cargo |
+| `csharp` | `csharp-ls` | NuGet |
+| `php` | `intelephense --stdio` | Composer |
+| `ruby` | `ruby-lsp` | RubyGems |
+
+Aliases are accepted: `cargo` → `rust`, `dotnet`/`nuget` → `csharp`,
+`composer` → `php`, and `gem`/`rubygems` → `ruby`.
 
 Go native analysis remains the primary Go path. The `gopls` profile is useful for
 parity checks and fallback.
@@ -183,14 +214,25 @@ LSP limitations:
 - hover signatures are server-specific text;
 - reference completeness varies by server and workspace;
 - Java needs a resolved project classpath;
+- C# requires a restored project/classpath;
+- PHP and Ruby visibility heuristics are less precise than compiled languages;
 - JavaScript signatures are weaker than TypeScript.
 
-### Current non-Go scan limitation
+### Non-Go scan coverage
 
-Non-Go adapters currently cover SBOM acquisition. Full non-Go `scan` API
-diffing still needs candidate dependency source fetching for Maven, npm, and
-PyPI. Non-Go linting can already use explicit current/candidate source pairs;
-see [LINTING.md](./LINTING.md).
+Cargo, Composer, and RubyGems have release listing, source fetching, and
+LSP-backed API diffing. `scan` fetches the current dependency source, extracts
+symbols, then uses the language server to map changed declarations to
+repository references.
+
+- Cargo uses crates.io and `.crate` archives.
+- Composer uses Packagist and distribution zip archives.
+- RubyGems uses the RubyGems API and `.gem` archives.
+- NuGet supports SBOM, release, and vulnerability data, but not assembly API
+  diffing because `.nupkg` packages normally contain compiled binaries.
+
+Non-Go linting can also use explicit current/candidate source pairs; see
+[LINTING.md](./LINTING.md).
 
 ## Verdicts
 
@@ -231,7 +273,7 @@ type information, usage coverage, and server capabilities.
 | --- | --- |
 | `--sbom` | Existing CycloneDX file, or `auto` |
 | `--repo` | Repository for usage analysis when using `--sbom` |
-| `--generator` | SBOM generator: `auto`, `go`, `maven`, `gradle`, `npm`, `python` |
+| `--generator` | SBOM generator: `auto`, `go`, `maven`, `gradle`, `npm`, `python`, `cargo`, `nuget`, `composer`, `gem`, `cyclonedx-cargo`, `cyclonedx-dotnet`, `cyclonedx-composer`, `cyclonedx-ruby` |
 | `--to` | Pin a candidate, as `module@version`; repeatable |
 | `--include-tests` | Include test files in usage analysis |
 | `--include-prerelease` | Include prerelease candidates |
@@ -246,7 +288,7 @@ type information, usage coverage, and server capabilities.
 | `--format` | `json` or `xml` |
 | `--output` | Output file, or `-` for stdout |
 | `--mode` | Only `mod` is currently supported |
-| `--generator` | `auto`, `go`, `maven`, `gradle`, `npm`, `python` |
+| `--generator` | `auto`, `go`, `maven`, `gradle`, `npm`, `python`, `cargo`, `nuget`, `composer`, `gem`, or a `cyclonedx-*` adapter |
 | `--locate` | Locate existing SBOMs instead of generating |
 
 ### `inspect` / `diff`
@@ -254,7 +296,14 @@ type information, usage coverage, and server capabilities.
 ```bash
 patchmap inspect golang.org/x/text@v0.3.0
 patchmap diff golang.org/x/text v0.3.0 v0.3.1
+
+patchmap inspect --ecosystem cargo serde@1.0.200
+patchmap diff --ecosystem composer monolog/monolog 3.6.0 3.7.0
+patchmap diff --ecosystem gem rack 3.0.0 3.0.1
 ```
+
+`--ecosystem` defaults to `go`. NuGet `inspect`/`diff` are not available because
+NuGet packages normally contain compiled assemblies.
 
 ## Examples
 
@@ -263,7 +312,9 @@ patchmap diff golang.org/x/text v0.3.0 v0.3.1
 - [security-fix](../examples/security-fix) — vulnerability fix
 - [security-symbol](../examples/security-symbol) — reachable vulnerable symbol
 - [java-maven](../examples/java-maven), [java-gradle](../examples/java-gradle),
-  [npm](../examples/npm), [python](../examples/python) — SBOM adapters
+  [npm](../examples/npm), [python](../examples/python),
+  [cargo](../examples/cargo), [nuget](../examples/nuget),
+  [composer](../examples/composer), [ruby](../examples/ruby) — SBOM adapters
 
 Example containers include the matching LSP server:
 
@@ -272,4 +323,8 @@ podman run --rm patchmap-safe-upgrade lsp profiles
 podman run --rm patchmap-java-maven lsp symbols --profile java .
 podman run --rm patchmap-npm lsp symbols --profile javascript .
 podman run --rm patchmap-python lsp symbols --profile python .
+podman run --rm patchmap-cargo lsp symbols --profile rust .
+podman run --rm patchmap-nuget lsp symbols --profile csharp .
+podman run --rm patchmap-composer lsp symbols --profile php .
+podman run --rm patchmap-ruby lsp symbols --profile ruby .
 ```

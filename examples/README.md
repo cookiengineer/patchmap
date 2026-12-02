@@ -15,6 +15,10 @@ supported language adapters.
 | Java (Gradle) | [`java-gradle`](./java-gradle) | Gradle SBOM generation through a temporary init script. |
 | JavaScript / TypeScript (npm) | [`npm`](./npm) | npm SBOM generation from `package-lock.json`. |
 | Python | [`python`](./python) | Python SBOM generation from `requirements.txt`. |
+| Rust (Cargo) | [`cargo`](./cargo) | Cargo SBOM generation from `Cargo.lock`. |
+| .NET (NuGet) | [`nuget`](./nuget) | NuGet SBOM generation from `packages.lock.json`. |
+| PHP (Composer) | [`composer`](./composer) | Composer SBOM generation from `composer.lock`. |
+| Ruby (RubyGems) | [`ruby`](./ruby) | RubyGems SBOM generation from `Gemfile.lock`. |
 | TypeScript | [`lsp-typescript`](./lsp-typescript) | LSP linting of a breaking signature against local current/candidate sources. |
 
 Each directory has its own `README.md` with the expected output and a
@@ -52,6 +56,22 @@ podman run --rm patchmap-npm
 # Python SBOM demo
 podman build -f examples/python/Containerfile -t patchmap-python .
 podman run --rm patchmap-python
+
+# Cargo SBOM demo
+podman build -f examples/cargo/Containerfile -t patchmap-cargo .
+podman run --rm patchmap-cargo
+
+# NuGet SBOM demo
+podman build -f examples/nuget/Containerfile -t patchmap-nuget .
+podman run --rm patchmap-nuget
+
+# Composer SBOM demo
+podman build -f examples/composer/Containerfile -t patchmap-composer .
+podman run --rm patchmap-composer
+
+# Ruby SBOM demo
+podman build -f examples/ruby/Containerfile -t patchmap-ruby .
+podman run --rm patchmap-ruby
 ```
 
 The build context must be the repository root (`-f ... .`) so the
@@ -68,6 +88,10 @@ podman run --rm patchmap-java-maven lsp symbols --profile java .
 podman run --rm patchmap-java-gradle lsp symbols --profile java .
 podman run --rm patchmap-npm lsp symbols --profile javascript .
 podman run --rm patchmap-python lsp symbols --profile python .
+podman run --rm patchmap-cargo lsp symbols --profile rust .
+podman run --rm patchmap-nuget lsp symbols --profile csharp .
+podman run --rm patchmap-composer lsp symbols --profile php .
+podman run --rm patchmap-ruby lsp symbols --profile ruby .
 ```
 
 ## Local demos
@@ -91,6 +115,10 @@ For an external SBOM example:
 ./bin/patchmap sbom --generator gradle --output /tmp/gradle-bom.json ./examples/java-gradle
 ./bin/patchmap sbom --generator npm --output /tmp/npm-bom.json ./examples/npm
 ./bin/patchmap sbom --generator python --output /tmp/python-bom.json ./examples/python
+./bin/patchmap sbom --generator cargo --output /tmp/cargo-bom.json ./examples/cargo
+./bin/patchmap sbom --generator nuget --output /tmp/nuget-bom.json ./examples/nuget
+./bin/patchmap sbom --generator composer --output /tmp/composer-bom.json ./examples/composer
+./bin/patchmap sbom --generator gem --output /tmp/ruby-bom.json ./examples/ruby
 ```
 
 Local execution requires the corresponding toolchain (`mvn`, `gradle`,

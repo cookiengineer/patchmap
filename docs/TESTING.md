@@ -24,7 +24,8 @@ Key packages:
 | `internal/lint` | diagnostics and LSP source-pair linting |
 | `pkg/support/lsp` | JSON-RPC client, profiles, symbol/reference provider |
 | `pkg/support/maven` / `gradle` / `npm` / `python` | adapter behavior with fake tools |
-| `pkg/support/sbom` | command runner, locator, output validation |
+| `pkg/support/cargo` / `nuget` / `composer` / `ruby` | manifest parsing, purls, release/source metadata |
+| `pkg/support/sbom` | command runner, locator, archive extraction, output validation |
 
 ## Race tests
 
@@ -59,7 +60,7 @@ unless `PATCHMAP_E2E=1` is set.
 
 - Podman
 - Network access for Go modules, OSV, Maven Central, Gradle Plugin Portal, npm,
-  and PyPI
+  PyPI, crates.io, NuGet, Packagist, and RubyGems
 - Enough disk space for the language toolchains and images
 
 If Podman is missing, the suite skips. Set `PATCHMAP_E2E_REQUIRED=1` to fail
@@ -85,12 +86,11 @@ instead.
   - golden diagnostic output
   - vulnerability diagnostics via `--security`
 - **SBOM acquisition**
-  - Maven
-  - Gradle
-  - npm
-  - Python
+  - Maven, Gradle, npm, and Python external adapters
+  - Cargo, NuGet, Composer, and RubyGems native manifest adapters
+  - Cargo, .NET, Composer, and Ruby CycloneDX tools where installed
 - **LSP**
-  - profile availability
+  - profile availability, including Rust, C#, PHP, and Ruby
   - symbol extraction
   - reference mapping back to example source
   - TypeScript source-pair non-Go linting
