@@ -300,6 +300,7 @@ type Finding struct {
 	AffectedPackages []string     `json:"affected_packages,omitempty"`
 	AffectedSymbols  []SymbolRef  `json:"affected_symbols,omitempty"`
 	References       []Reference  `json:"references,omitempty"`
+	Locations        []UsageRef   `json:"locations,omitempty"`
 	Reachability     Reachability `json:"reachability"`
 	Modified         string       `json:"modified,omitempty"`
 }
@@ -380,4 +381,23 @@ type Report struct {
 	Components    []ComponentReport `json:"components"`
 	Findings      []Finding         `json:"findings,omitempty"`
 	Warnings      []string          `json:"warnings,omitempty"`
+}
+
+// Diagnostic is a linter-style source finding.
+type Diagnostic struct {
+	File      string     `json:"file"`
+	Line      int        `json:"line"`
+	Column    int        `json:"column"`
+	EndLine   int        `json:"end_line,omitempty"`
+	EndColumn int        `json:"end_column,omitempty"`
+	Severity  string     `json:"severity"`
+	Code      string     `json:"code"`
+	Message   string     `json:"message"`
+	Component Component  `json:"component"`
+	Symbol    *SymbolRef `json:"symbol,omitempty"`
+	Old       string     `json:"old,omitempty"`
+	New       string     `json:"new,omitempty"`
+	Details   []string   `json:"details,omitempty"`
+	Candidate Release    `json:"candidate"`
+	FindingID string     `json:"finding_id,omitempty"`
 }
