@@ -29,10 +29,21 @@ type SnapshotOptions struct {
 	ModulePath   string
 }
 
+// Declaration is a known symbol declaration position for LSP reference lookup.
+// Line and Column are one-based, matching model.Location.
+type Declaration struct {
+	Symbol model.SymbolRef
+	File   string
+	Line   int
+	Column int
+}
+
 // UsageOptions controls usage analysis.
 type UsageOptions struct {
 	IncludeTests bool
 	Patterns     []string
+	Symbols      []model.SymbolRef
+	Declarations []Declaration
 }
 
 // Detector detects whether a directory belongs to an ecosystem.
