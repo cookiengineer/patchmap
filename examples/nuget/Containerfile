@@ -1,0 +1,22 @@
+FROM docker.io/library/golang:1.27-alpine AS patchmap
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY pkg ./pkg
+RUN CGO_ENABLED=0 go build -trimpath -o /out/patchmap ./cmd/patchmap
+
+FROM mcr.microsoft.com/dotnet/sdk:8.0
+
+RUN dotnet tool install --global csharp-ls
+ENV PATH="${PATH}:/root/.dotnet/tools"
+
+COPY --from=patchmap /out/patchmap /usr/local/bin/patchmap
+
+WORKDIR /work
+COPY examples/nuget/ ./
+
+ENTRYPOINT ["patchmap"]
+CMD ["sbom", "--generator", "nuget", "."]
