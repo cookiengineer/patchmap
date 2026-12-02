@@ -1,0 +1,24 @@
+FROM docker.io/library/golang:1.27-alpine AS patchmap
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY pkg ./pkg
+RUN CGO_ENABLED=0 go build -trimpath -o /out/patchmap ./cmd/patchmap
+
+FROM docker.io/library/composer:2
+
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends nodejs npm \
+    && npm install --global intelephense@1.14.4 \
+    && rm -rf /var/lib/apt/lists/*
+
+COPY --from=patchmap /out/patchmap /usr/local/bin/patchmap
+
+WORKDIR /work
+COPY examples/composer/ ./
+
+ENTRYPOINT ["patchmap"]
+CMD ["sbom", "--generator", "composer", "."]

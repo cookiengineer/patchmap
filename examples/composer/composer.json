@@ -1,0 +1,8 @@
+{
+  "name": "patchmap/composer-example",
+  "version": "1.0.0",
+  "description": "Minimal Composer project for patchmap SBOM examples",
+  "require": {
+    "monolog/monolog": "^3.6"
+  }
+}

@@ -1,0 +1,40 @@
+{
+  "_readme": [
+    "Minimal lock file used by the read-only Composer manifest adapter."
+  ],
+  "content-hash": "patchmap-example",
+  "packages": [
+    {
+      "name": "monolog/monolog",
+      "version": "3.6.0",
+      "type": "library",
+      "require": {
+        "php": ">=8.1",
+        "psr/log": "^2.0 || ^3.0"
+      },
+      "dist": {
+        "type": "zip",
+        "url": "https://api.github.com/repos/Seldaek/monolog/zipball/3.6.0",
+        "shasum": ""
+      }
+    },
+    {
+      "name": "psr/log",
+      "version": "3.0.0",
+      "type": "library",
+      "require": {
+        "php": ">=8.0.0"
+      }
+    }
+  ],
+  "packages-dev": [],
+  "aliases": [],
+  "minimum-stability": "stable",
+  "stability-flags": [],
+  "prefer-stable": false,
+  "prefer-lowest": false,
+  "platform": {
+    "php": ">=8.1"
+  },
+  "platform-dev": []
+}
