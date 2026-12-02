@@ -51,3 +51,12 @@ generated CycloneDX JSON to stdout.
   `cyclonedx-py environment` to inspect that interpreter.
 - This example demonstrates SBOM acquisition. Python API and usage analysis is
   still handled by the future LSP integration.
+
+### LSP in the container
+
+The image includes `pyright-langserver`:
+
+```bash
+podman run --rm patchmap-python lsp profiles
+podman run --rm patchmap-python lsp symbols --profile python .
+```

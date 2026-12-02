@@ -10,7 +10,7 @@ RUN CGO_ENABLED=0 go build -trimpath -o /out/patchmap ./cmd/patchmap
 
 FROM docker.io/library/node:22-alpine
 
-RUN npm install --global @cyclonedx/cyclonedx-npm@7.0.1
+RUN npm install --global @cyclonedx/cyclonedx-npm@7.0.1 typescript@5.9.3 typescript-language-server@6.1.0
 
 COPY --from=patchmap /out/patchmap /usr/local/bin/patchmap
 

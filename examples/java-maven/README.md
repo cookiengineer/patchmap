@@ -61,3 +61,15 @@ go run ./cmd/patchmap sbom --locate ./examples/java-maven
 - The first run requires network access to Maven Central and the Go module proxy.
 - This example demonstrates SBOM acquisition. Non-Go API/usage analysis is still
   handled by the future LSP integration.
+
+### LSP in the container
+
+The image includes Eclipse JDT Language Server (`jdtls`):
+
+```bash
+podman run --rm patchmap-java-maven lsp profiles
+podman run --rm patchmap-java-maven lsp symbols --profile java .
+```
+
+Java LSP support is experimental. The first run may take a while while jdtls
+imports the Maven project.

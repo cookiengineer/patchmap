@@ -1,0 +1,21 @@
+FROM docker.io/library/golang:1.27-alpine AS patchmap
+
+WORKDIR /src
+COPY go.mod go.sum ./
+RUN go mod download
+COPY cmd ./cmd
+COPY internal ./internal
+COPY pkg ./pkg
+RUN CGO_ENABLED=0 go build -trimpath -o /out/patchmap ./cmd/patchmap
+RUN GOBIN=/out go install golang.org/x/tools/gopls@v0.24.0
+
+FROM docker.io/library/golang:1.27-alpine
+
+COPY --from=patchmap /out/patchmap /usr/local/bin/patchmap
+COPY --from=patchmap /out/gopls /usr/local/bin/gopls
+
+WORKDIR /work
+COPY examples/security-symbol/ ./
+
+ENTRYPOINT ["patchmap"]
+CMD ["scan", "--format", "text", "."]

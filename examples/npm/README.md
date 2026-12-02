@@ -53,3 +53,12 @@ the generated CycloneDX JSON to stdout.
 - `package.json` and `package-lock.json` are not modified.
 - This example demonstrates SBOM acquisition. JavaScript/TypeScript API and usage
   analysis is still handled by the future LSP integration.
+
+### LSP in the container
+
+The image includes TypeScript and `typescript-language-server`:
+
+```bash
+podman run --rm patchmap-npm lsp profiles
+podman run --rm patchmap-npm lsp symbols --profile javascript .
+```

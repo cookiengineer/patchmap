@@ -10,10 +10,12 @@ supported language adapters.
 | Go | [`breaking-api`](./breaking-api) | A used function signature changed, so the upgrade is `incompatible`. |
 | Go | [`safe-upgrade`](./safe-upgrade) | The dependency only adds API, so the upgrade is `compatible`. |
 | Go | [`security-fix`](./security-fix) | A stable API with a known vulnerability; a later release fixes it. |
+| Go | [`security-symbol`](./security-symbol) | A vulnerable exported symbol with a mapped call site. |
 | Java (Maven) | [`java-maven`](./java-maven) | Maven SBOM generation without editing `pom.xml`. |
 | Java (Gradle) | [`java-gradle`](./java-gradle) | Gradle SBOM generation through a temporary init script. |
 | JavaScript / TypeScript (npm) | [`npm`](./npm) | npm SBOM generation from `package-lock.json`. |
 | Python | [`python`](./python) | Python SBOM generation from `requirements.txt`. |
+| TypeScript | [`lsp-typescript`](./lsp-typescript) | LSP linting of a breaking signature against local current/candidate sources. |
 
 Each directory has its own `README.md` with the expected output and a
 `Containerfile` for a reproducible demo.
@@ -58,6 +60,16 @@ Containerfiles can copy the patchmap source.
 The Go containers run `patchmap scan`; the Maven, Gradle, npm, and Python
 containers run `patchmap sbom` with the corresponding generator.
 
+The images also install the matching LSP server where one exists:
+
+```bash
+podman run --rm patchmap-safe-upgrade lsp profiles
+podman run --rm patchmap-java-maven lsp symbols --profile java .
+podman run --rm patchmap-java-gradle lsp symbols --profile java .
+podman run --rm patchmap-npm lsp symbols --profile javascript .
+podman run --rm patchmap-python lsp symbols --profile python .
+```
+
 ## Local demos
 
 Build patchmap once:
@@ -84,7 +96,7 @@ For an external SBOM example:
 Local execution requires the corresponding toolchain (`mvn`, `gradle`,
 `cyclonedx-npm`, or `cyclonedx-py`). The containers avoid that requirement.
 
-Run all three Go use-case examples with:
+Run all Go use-case examples with:
 
 ```bash
 ./examples/run.sh

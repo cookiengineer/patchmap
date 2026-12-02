@@ -67,3 +67,15 @@ go run ./cmd/patchmap sbom --locate ./examples/java-gradle
   Central, and the Go module proxy.
 - This example demonstrates SBOM acquisition. Non-Go API/usage analysis is still
   handled by the future LSP integration.
+
+### LSP in the container
+
+The image includes Eclipse JDT Language Server (`jdtls`):
+
+```bash
+podman run --rm patchmap-java-gradle lsp profiles
+podman run --rm patchmap-java-gradle lsp symbols --profile java .
+```
+
+Java LSP support is experimental. The first run may take a while while jdtls
+imports the Gradle project.

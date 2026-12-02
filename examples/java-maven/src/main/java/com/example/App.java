@@ -9,7 +9,11 @@ public final class App {
     private App() {
     }
 
+    static String helper() {
+        return "demo";
+    }
+
     public static void main(String[] args) {
-        LOGGER.info("patchmap Maven example");
+        LOGGER.info("patchmap Maven example {}", helper());
     }
 }

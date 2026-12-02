@@ -100,3 +100,12 @@ podman run --rm patchmap-breaking-api
 The container includes the Go toolchain needed by `go/packages`, so the full
 scan runs without installing Go or patchmap locally. Network access is required
 for the Go module proxy and OSV.
+
+### LSP in the container
+
+The runtime image includes `gopls`:
+
+```bash
+podman run --rm patchmap-breaking-api lsp profiles
+podman run --rm patchmap-breaking-api lsp symbols --profile go .
+```

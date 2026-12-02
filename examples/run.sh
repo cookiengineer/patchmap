@@ -13,7 +13,7 @@ if [[ -n "${PATCHMAP_CACHE:-}" ]]; then
 	CACHE_ARGS=(--cache-dir "$PATCHMAP_CACHE")
 fi
 
-for example in breaking-api safe-upgrade security-fix; do
+for example in breaking-api safe-upgrade security-fix security-symbol; do
 	echo
 	echo "=== ${example} ==="
 	"$BIN" scan "${CACHE_ARGS[@]}" "$ROOT/examples/${example}"

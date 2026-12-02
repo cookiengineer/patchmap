@@ -1,0 +1,8 @@
+[project]
+name = "patchmap-python-example"
+version = "1.0.0"
+description = "Minimal Python project for the patchmap examples"
+requires-python = ">=3.9"
+dependencies = [
+    "requests==2.31.0",
+]

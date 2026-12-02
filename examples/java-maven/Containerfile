@@ -12,6 +12,15 @@ FROM docker.io/library/maven:3.9-eclipse-temurin-21
 
 COPY --from=patchmap /out/patchmap /usr/local/bin/patchmap
 
+RUN apt-get update \
+    && apt-get install -y --no-install-recommends curl ca-certificates python3 \
+    && rm -rf /var/lib/apt/lists/* \
+    && mkdir -p /opt/jdtls \
+    && curl -fsSL https://download.eclipse.org/jdtls/milestones/1.58.0/jdt-language-server-1.58.0-202604151538.tar.gz | tar -xzf - -C /opt/jdtls --no-same-owner \
+    && printf '#!/bin/sh\nexec /opt/jdtls/bin/jdtls -data /tmp/jdtls-workspace -configuration /opt/jdtls/config_linux "$@"\n' > /usr/local/bin/jdtls \
+    && chmod +x /usr/local/bin/jdtls
+
+
 WORKDIR /work
 COPY examples/java-maven/ ./
 
