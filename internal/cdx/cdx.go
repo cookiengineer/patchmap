@@ -63,6 +63,51 @@ func Decode(r io.Reader, format Format) (*model.SBOM, error) {
 	return ToModel(bom), nil
 }
 
+// PURL builds the canonical purl for a component. Maven module names use
+// groupId:artifactId in the model; the purl path uses groupId/artifactId.
+func PURL(ecosystem model.Ecosystem, module, version string) string {
+	kind := purlKind(ecosystem)
+	if kind == "" || module == "" {
+		return ""
+	}
+	path := module
+	if ecosystem == model.EcosystemJava {
+		path = strings.ReplaceAll(module, ":", "/")
+	}
+	segments := strings.Split(path, "/")
+	for index, segment := range segments {
+		segments[index] = strings.ReplaceAll(url.PathEscape(segment), "@", "%40")
+	}
+	base := "pkg:" + kind + "/" + strings.Join(segments, "/")
+	if version != "" {
+		base += "@" + url.PathEscape(version)
+	}
+	return base
+}
+
+func purlKind(ecosystem model.Ecosystem) string {
+	switch ecosystem {
+	case model.EcosystemGo:
+		return "golang"
+	case model.EcosystemJava:
+		return "maven"
+	case model.EcosystemNPM:
+		return "npm"
+	case model.EcosystemPyPI:
+		return "pypi"
+	case model.EcosystemCargo:
+		return "cargo"
+	case model.EcosystemNuGet:
+		return "nuget"
+	case model.EcosystemComposer:
+		return "composer"
+	case model.EcosystemRubyGems:
+		return "gem"
+	default:
+		return ""
+	}
+}
+
 // GoPURL builds a module purl using the conventions of cyclonedx-gomod.
 func GoPURL(module, version, goos, goarch string) string {
 	base := "pkg:golang/" + module
@@ -285,9 +330,12 @@ func componentToModel(component cyclonedx.Component) model.Component {
 		Properties: make(map[string]string),
 	}
 	if converted.BOMRef == "" {
-		if ecosystem == model.EcosystemGo {
+		switch {
+		case component.PackageURL != "":
+			converted.BOMRef = component.PackageURL
+		case ecosystem == model.EcosystemGo:
 			converted.BOMRef = GoBOMRef(module, version)
-		} else {
+		default:
 			converted.BOMRef = module + "@" + version
 		}
 	}
@@ -375,13 +423,19 @@ func buildDependencies(sbom *model.SBOM) []cyclonedx.Dependency {
 
 func componentFromModel(component model.Component) cyclonedx.Component {
 	purl := component.PURL
-	if purl == "" && component.Ecosystem == model.EcosystemGo {
-		purl = GoPURL(component.Module, component.Version, "", "")
+	if purl == "" {
+		if component.Ecosystem == model.EcosystemGo {
+			purl = GoPURL(component.Module, component.Version, "", "")
+		} else {
+			purl = PURL(component.Ecosystem, component.Module, component.Version)
+		}
 	}
 	bomRef := component.BOMRef
 	if bomRef == "" {
 		if component.Ecosystem == model.EcosystemGo {
 			bomRef = GoBOMRef(component.Module, component.Version)
+		} else if purl != "" {
+			bomRef = purl
 		} else {
 			bomRef = component.Module + "@" + component.Version
 		}

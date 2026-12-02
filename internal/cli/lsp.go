@@ -71,7 +71,7 @@ func runLSPSymbols(args []string, stdout, stderr io.Writer) int {
 	set := flag.NewFlagSet("lsp symbols", flag.ContinueOnError)
 	set.SetOutput(stderr)
 	addCommonFlags(set, &cfg)
-	profileName := set.String("profile", "", "language profile: go, java, javascript, typescript, python")
+	profileName := set.String("profile", "", "language profile: go, java, javascript, typescript, python, rust, csharp, php, ruby")
 	module := set.String("module", "", "module/package identity for symbol keys")
 	format := set.String("format", "json", "output format: json or text")
 	includeTests := set.Bool("include-tests", false, "include test files")
@@ -258,7 +258,7 @@ func resolveProfile(name, root string) (lsp.Profile, error) {
 	if len(detected) == 0 {
 		return lsp.Profile{}, fmt.Errorf("no LSP profile detected for %s", root)
 	}
-	for _, preferred := range []string{"go", "typescript", "javascript", "java", "python"} {
+	for _, preferred := range []string{"go", "typescript", "javascript", "java", "python", "rust", "csharp", "php", "ruby"} {
 		for _, profile := range detected {
 			if profile.Name == preferred {
 				return profile, nil

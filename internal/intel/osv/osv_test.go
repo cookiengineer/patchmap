@@ -8,7 +8,64 @@ import (
 	"testing"
 
 	"github.com/cookiengineer/patchmap/internal/cache"
+	"github.com/cookiengineer/patchmap/pkg/model"
 )
+
+func TestOSVEcosystemMapping(t *testing.T) {
+	tests := map[model.Ecosystem]string{
+		model.EcosystemGo:       "Go",
+		model.EcosystemJava:     "Maven",
+		model.EcosystemNPM:      "npm",
+		model.EcosystemPyPI:     "PyPI",
+		model.EcosystemCargo:    "crates.io",
+		model.EcosystemNuGet:    "NuGet",
+		model.EcosystemComposer: "Packagist",
+		model.EcosystemRubyGems: "RubyGems",
+	}
+	for ecosystem, want := range tests {
+		got, ok := OSVEcosystem(ecosystem)
+		if !ok || got != want {
+			t.Errorf("OSVEcosystem(%s) = %q, %t; want %q", ecosystem, got, ok, want)
+		}
+	}
+}
+
+func TestClientQueriesEcosystemVersionScoped(t *testing.T) {
+	var body map[string]any
+	server := httptest.NewServer(http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		_ = json.NewDecoder(request.Body).Decode(&body)
+		_ = json.NewEncoder(writer).Encode(map[string]any{
+			"vulns": []Advisory{{
+				ID: "RUSTSEC-TEST",
+				Affected: []Affected{{
+					Package: AffectedPackage{Name: "serde", Ecosystem: "crates.io"},
+					Ranges:  []Range{{Type: "SEMVER", Events: []map[string]string{{"introduced": "0"}, {"fixed": "1.2.3"}}}},
+				}},
+			}},
+		})
+	}))
+	defer server.Close()
+
+	store, err := cache.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := New(server.URL, store, false)
+	findings, err := client.FindingsForEcosystem(context.Background(), model.EcosystemCargo, "serde", "1.0.0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(findings) != 1 {
+		t.Fatalf("unexpected findings: %#v", findings)
+	}
+	packageValue, _ := body["package"].(map[string]any)
+	if packageValue["ecosystem"] != "crates.io" || packageValue["name"] != "serde" {
+		t.Fatalf("unexpected query body: %#v", body)
+	}
+	if body["version"] != "1.0.0" {
+		t.Fatalf("version not included in query: %#v", body)
+	}
+}
 
 func TestRangeAffectsGoVersionsWithoutPrefix(t *testing.T) {
 	affectedRange := Range{

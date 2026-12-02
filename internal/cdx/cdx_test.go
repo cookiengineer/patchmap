@@ -86,6 +86,45 @@ func TestModelBOMRoundTrip(t *testing.T) {
 	}
 }
 
+func TestPURLForEcosystems(t *testing.T) {
+	tests := []struct {
+		ecosystem model.Ecosystem
+		module    string
+		version   string
+		want      string
+	}{
+		{model.EcosystemCargo, "serde", "1.0.0", "pkg:cargo/serde@1.0.0"},
+		{model.EcosystemNuGet, "Newtonsoft.Json", "13.0.3", "pkg:nuget/Newtonsoft.Json@13.0.3"},
+		{model.EcosystemComposer, "monolog/monolog", "3.6.0", "pkg:composer/monolog/monolog@3.6.0"},
+		{model.EcosystemRubyGems, "rails", "7.1.0", "pkg:gem/rails@7.1.0"},
+		{model.EcosystemNPM, "@angular/animation", "12.3.1", "pkg:npm/%40angular/animation@12.3.1"},
+		{model.EcosystemJava, "org.apache.commons:commons-lang3", "3.12.0", "pkg:maven/org.apache.commons/commons-lang3@3.12.0"},
+	}
+	for _, test := range tests {
+		got := PURL(test.ecosystem, test.module, test.version)
+		if got != test.want {
+			t.Errorf("PURL(%s, %s, %s) = %q, want %q", test.ecosystem, test.module, test.version, got, test.want)
+		}
+		if detected := EcosystemFromPURL(got); detected != test.ecosystem {
+			t.Errorf("EcosystemFromPURL(%q) = %q, want %q", got, detected, test.ecosystem)
+		}
+	}
+}
+
+func TestComponentFromModelBuildsPURLs(t *testing.T) {
+	component := componentFromModel(model.Component{
+		Ecosystem: model.EcosystemCargo,
+		Module:    "serde",
+		Version:   "1.0.0",
+	})
+	if component.PackageURL != "pkg:cargo/serde@1.0.0" {
+		t.Fatalf("package URL not built: %#v", component)
+	}
+	if component.BOMRef != "pkg:cargo/serde@1.0.0" {
+		t.Fatalf("BOM ref not built: %#v", component)
+	}
+}
+
 func TestToModelEcosystemPURLs(t *testing.T) {
 	bom := cyclonedx.NewBOM()
 	components := []cyclonedx.Component{

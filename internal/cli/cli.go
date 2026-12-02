@@ -10,6 +10,7 @@ import (
 	"io"
 	"os"
 	"os/exec"
+	"sort"
 	"strings"
 	"time"
 
@@ -72,7 +73,7 @@ Usage:
 Commands:
   version   Print the patchmap version
   doctor    Check cache, proxy, and environment configuration
-  sbom      Generate a CycloneDX SBOM for a Go module
+  sbom      Generate a CycloneDX SBOM for a supported ecosystem
   inspect   Print the exported API snapshot of a module release
   diff      Compare exported APIs of two module releases
   scan      Analyse upgrade candidates for a repository or SBOM
@@ -117,6 +118,15 @@ func runDoctor(args []string, stdout, stderr io.Writer) int {
 	fmt.Fprintf(stdout, "goproxy: %s\n", cfg.GoProxy)
 	fmt.Fprintf(stdout, "osv: %s\n", cfg.OSVURL)
 	fmt.Fprintf(stdout, "offline: %t\n", cfg.Offline)
+	if engine.Ecosystems != nil {
+		names := engine.Ecosystems.Names()
+		sort.Slice(names, func(i, j int) bool { return names[i] < names[j] })
+		values := make([]string, 0, len(names))
+		for _, name := range names {
+			values = append(values, string(name))
+		}
+		fmt.Fprintf(stdout, "ecosystems: %s\n", strings.Join(values, ", "))
+	}
 	if engine.SBOMs != nil {
 		fmt.Fprintf(stdout, "sbom generators: %s\n", strings.Join(engine.SBOMs.Names(), ", "))
 	}
@@ -138,7 +148,7 @@ func runSBOM(args []string, stdout, stderr io.Writer) int {
 	formatValue := set.String("format", "json", "output format: json or xml")
 	output := set.String("output", "-", "output file, or - for stdout")
 	mode := set.String("mode", "mod", "SBOM mode (only mod is supported)")
-	generator := set.String("generator", "auto", "SBOM generator: auto, go, maven, gradle, npm, python")
+	generator := set.String("generator", "auto", "SBOM generator: auto, go, maven, gradle, npm, python, cargo, nuget, composer, gem, cyclonedx-*")
 	locate := set.Bool("locate", false, "locate existing SBOM files instead of generating one")
 	if err := set.Parse(args); err != nil {
 		return 2
@@ -226,6 +236,7 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 	set.SetOutput(stderr)
 	addCommonFlags(set, &cfg)
 	packageFilter := set.String("package", "", "only include this import path")
+	ecosystem := set.String("ecosystem", string(model.EcosystemGo), "ecosystem: go, cargo, nuget, composer, gem")
 	if err := set.Parse(args); err != nil {
 		return 2
 	}
@@ -245,7 +256,7 @@ func runInspect(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "inspect: %v\n", err)
 		return 3
 	}
-	snapshot, err := engine.Inspect(ctx, modulePath, version)
+	snapshot, err := engine.InspectEcosystem(ctx, model.Ecosystem(strings.ToLower(*ecosystem)), modulePath, version)
 	if err != nil {
 		fmt.Fprintf(stderr, "inspect: %v\n", err)
 		return 3
@@ -274,6 +285,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 	set.SetOutput(stderr)
 	addCommonFlags(set, &cfg)
 	format := set.String("format", "text", "output format: text, json, or md")
+	ecosystem := set.String("ecosystem", string(model.EcosystemGo), "ecosystem: go, cargo, nuget, composer, gem")
 	if err := set.Parse(args); err != nil {
 		return 2
 	}
@@ -291,7 +303,7 @@ func runDiff(args []string, stdout, stderr io.Writer) int {
 		fmt.Fprintf(stderr, "diff: %v\n", err)
 		return 3
 	}
-	apiDiff, err := engine.Diff(ctx, modulePath, from, to)
+	apiDiff, err := engine.DiffEcosystem(ctx, model.Ecosystem(strings.ToLower(*ecosystem)), modulePath, from, to)
 	if err != nil {
 		fmt.Fprintf(stderr, "diff: %v\n", err)
 		return 3
@@ -318,7 +330,7 @@ func runScan(args []string, stdout, stderr io.Writer) int {
 	addCommonFlags(set, &cfg)
 	sbomPath := set.String("sbom", "", "existing CycloneDX SBOM file, or auto")
 	repoDir := set.String("repo", "", "repository directory for usage analysis (with --sbom)")
-	generator := set.String("generator", "auto", "SBOM generator when no --sbom is supplied: auto, go, maven, gradle, npm, python")
+	generator := set.String("generator", "auto", "SBOM generator when no --sbom is supplied: auto, go, maven, gradle, npm, python, cargo, nuget, composer, gem, cyclonedx-*")
 	targets := make(map[string]string)
 	set.Func("to", "candidate version to scan, as module@version (repeatable)", func(value string) error {
 		modulePath, version, err := splitModuleVersion(value)

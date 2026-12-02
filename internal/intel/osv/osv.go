@@ -4,6 +4,8 @@ package osv
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -13,10 +15,10 @@ import (
 	"strings"
 	"time"
 
-	"golang.org/x/mod/module"
 	"golang.org/x/mod/semver"
 
 	"github.com/cookiengineer/patchmap/internal/cache"
+	"github.com/cookiengineer/patchmap/internal/release"
 	"github.com/cookiengineer/patchmap/pkg/model"
 )
 
@@ -108,13 +110,74 @@ func New(baseURL string, store *cache.Store, offline bool) *Client {
 	}
 }
 
+// OSVEcosystem returns the OSV ecosystem name for a patchmap ecosystem.
+func OSVEcosystem(ecosystem model.Ecosystem) (string, bool) {
+	switch ecosystem {
+	case "", model.EcosystemGo:
+		return "Go", true
+	case model.EcosystemJava:
+		return "Maven", true
+	case model.EcosystemNPM:
+		return "npm", true
+	case model.EcosystemPyPI:
+		return "PyPI", true
+	case model.EcosystemCargo:
+		return "crates.io", true
+	case model.EcosystemNuGet:
+		return "NuGet", true
+	case model.EcosystemComposer:
+		return "Packagist", true
+	case model.EcosystemRubyGems:
+		return "RubyGems", true
+	default:
+		return "", false
+	}
+}
+
 // Advisories returns all advisories for a Go module.
 func (c *Client) Advisories(ctx context.Context, modulePath string) ([]Advisory, error) {
-	escaped, err := module.EscapePath(modulePath)
+	return c.AdvisoriesFor(ctx, model.EcosystemGo, modulePath)
+}
+
+// AdvisoriesFor returns all advisories for a package in an ecosystem.
+func (c *Client) AdvisoriesFor(ctx context.Context, ecosystem model.Ecosystem, name string) ([]Advisory, error) {
+	return c.query(ctx, ecosystem, name, "")
+}
+
+// FindingsFor returns deduplicated findings affecting a specific Go version.
+func (c *Client) FindingsFor(ctx context.Context, modulePath, version string) ([]model.Finding, error) {
+	return c.FindingsForEcosystem(ctx, model.EcosystemGo, modulePath, version)
+}
+
+// FindingsForEcosystem returns deduplicated findings for an ecosystem package
+// version. Non-Go queries are version-scoped so OSV applies the ecosystem's
+// native version ordering.
+func (c *Client) FindingsForEcosystem(ctx context.Context, ecosystem model.Ecosystem, name, version string) ([]model.Finding, error) {
+	if ecosystem == "" || ecosystem == model.EcosystemGo {
+		advisories, err := c.AdvisoriesFor(ctx, model.EcosystemGo, name)
+		if err != nil {
+			return nil, err
+		}
+		return FindingsFor(advisories, name, version), nil
+	}
+	advisories, err := c.query(ctx, ecosystem, name, version)
 	if err != nil {
 		return nil, err
 	}
-	cacheKey := []string{"osv", "go", escaped + ".json"}
+	// The OSV server already applied the ecosystem's version rules.
+	return findingsFromAdvisories(advisories, ecosystem, name, version, true), nil
+}
+
+func (c *Client) query(ctx context.Context, ecosystem model.Ecosystem, name, version string) ([]Advisory, error) {
+	osvEcosystem, ok := OSVEcosystem(ecosystem)
+	if !ok {
+		return nil, fmt.Errorf("osv: unsupported ecosystem %q", ecosystem)
+	}
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return nil, fmt.Errorf("osv: empty package name")
+	}
+	cacheKey := osvCacheKey(ecosystem, osvEcosystem, name, version)
 	if c.Cache != nil {
 		var cached cachedAdvisories
 		if err := c.Cache.ReadJSON(cacheKey, &cached); err == nil {
@@ -129,9 +192,12 @@ func (c *Client) Advisories(ctx context.Context, modulePath string) ([]Advisory,
 
 	requestBody := map[string]any{
 		"package": map[string]string{
-			"ecosystem": "Go",
-			"name":      modulePath,
+			"ecosystem": osvEcosystem,
+			"name":      name,
 		},
+	}
+	if version != "" {
+		requestBody["version"] = version
 	}
 	data, err := json.Marshal(requestBody)
 	if err != nil {
@@ -159,7 +225,7 @@ func (c *Client) Advisories(ctx context.Context, modulePath string) ([]Advisory,
 		return nil, err
 	}
 	for index := range envelope.Vulns {
-		envelope.Vulns[index].Affected = filterGoAffected(envelope.Vulns[index].Affected, modulePath)
+		envelope.Vulns[index].Affected = filterAffected(envelope.Vulns[index].Affected, osvEcosystem, name)
 	}
 	sort.Slice(envelope.Vulns, func(i, j int) bool { return envelope.Vulns[i].ID < envelope.Vulns[j].ID })
 	if c.Cache != nil {
@@ -168,34 +234,46 @@ func (c *Client) Advisories(ctx context.Context, modulePath string) ([]Advisory,
 	return envelope.Vulns, nil
 }
 
-// FindingsFor returns deduplicated findings affecting a specific version.
-func (c *Client) FindingsFor(ctx context.Context, modulePath, version string) ([]model.Finding, error) {
-	advisories, err := c.Advisories(ctx, modulePath)
-	if err != nil {
-		return nil, err
+func osvCacheKey(ecosystem model.Ecosystem, osvEcosystem, name, version string) []string {
+	sum := sha256.Sum256([]byte(name))
+	nameKey := hex.EncodeToString(sum[:])
+	key := []string{"osv", string(ecosystem), nameKey}
+	if version != "" {
+		versionSum := sha256.Sum256([]byte(version))
+		key = append(key, hex.EncodeToString(versionSum[:])+".json")
+	} else {
+		key = append(key, "package.json")
 	}
-	return FindingsFor(advisories, modulePath, version), nil
+	return key
 }
 
-// FindingsFor converts matching advisories into deduplicated findings.
+// FindingsFor converts matching advisories into deduplicated Go findings.
 func FindingsFor(advisories []Advisory, modulePath, version string) []model.Finding {
+	return findingsFromAdvisories(advisories, model.EcosystemGo, modulePath, version, false)
+}
+
+func findingsFromAdvisories(advisories []Advisory, ecosystem model.Ecosystem, modulePath, version string, assumeAffected bool) []model.Finding {
 	findings := make([]model.Finding, 0)
 	for _, advisory := range advisories {
-		if !advisoryAffects(advisory, modulePath, version) {
+		if !assumeAffected && !advisoryAffectsEcosystem(ecosystem, advisory, modulePath, version) {
 			continue
 		}
-		findings = append(findings, advisoryToFinding(advisory, modulePath))
+		findings = append(findings, advisoryToFinding(advisory, ecosystem, modulePath))
 	}
 	return dedupeFindings(findings)
 }
 
 func filterGoAffected(affected []Affected, modulePath string) []Affected {
+	return filterAffected(affected, "Go", modulePath)
+}
+
+func filterAffected(affected []Affected, osvEcosystem, name string) []Affected {
 	result := make([]Affected, 0, len(affected))
 	for _, entry := range affected {
-		if entry.Package.Ecosystem != "Go" {
+		if entry.Package.Ecosystem != "" && !strings.EqualFold(entry.Package.Ecosystem, osvEcosystem) {
 			continue
 		}
-		if entry.Package.Name != "" && entry.Package.Name != modulePath {
+		if entry.Package.Name != "" && !packageNamesEqual(osvEcosystem, entry.Package.Name, name) {
 			continue
 		}
 		result = append(result, entry)
@@ -203,18 +281,29 @@ func filterGoAffected(affected []Affected, modulePath string) []Affected {
 	return result
 }
 
+func packageNamesEqual(osvEcosystem, left, right string) bool {
+	if strings.EqualFold(osvEcosystem, "NuGet") {
+		return strings.EqualFold(left, right)
+	}
+	return left == right
+}
+
 func advisoryAffects(advisory Advisory, modulePath, version string) bool {
+	return advisoryAffectsEcosystem(model.EcosystemGo, advisory, modulePath, version)
+}
+
+func advisoryAffectsEcosystem(ecosystem model.Ecosystem, advisory Advisory, modulePath, version string) bool {
 	for _, affected := range advisory.Affected {
 		if affected.Package.Name != "" && affected.Package.Name != modulePath {
 			continue
 		}
 		for _, candidate := range affected.Versions {
-			if normalizeVersion(candidate) == normalizeVersion(version) {
+			if versionsEqual(ecosystem, candidate, version) {
 				return true
 			}
 		}
 		for _, affectedRange := range affected.Ranges {
-			if rangeAffects(affectedRange, version) {
+			if rangeAffectsEcosystem(ecosystem, affectedRange, version) {
 				return true
 			}
 		}
@@ -223,23 +312,27 @@ func advisoryAffects(advisory Advisory, modulePath, version string) bool {
 }
 
 func rangeAffects(affectedRange Range, version string) bool {
+	return rangeAffectsEcosystem(model.EcosystemGo, affectedRange, version)
+}
+
+func rangeAffectsEcosystem(ecosystem model.Ecosystem, affectedRange Range, version string) bool {
 	if affectedRange.Type != "SEMVER" && affectedRange.Type != "ECOSYSTEM" {
 		return false
 	}
 	affected := false
 	for _, event := range affectedRange.Events {
 		if introduced, ok := event["introduced"]; ok {
-			if introduced == "0" || semver.Compare(normalizeVersion(version), normalizeVersion(introduced)) >= 0 {
+			if introduced == "0" || release.Compare(ecosystem, version, introduced) >= 0 {
 				affected = true
 			}
 		}
 		if fixed, ok := event["fixed"]; ok {
-			if semver.Compare(normalizeVersion(version), normalizeVersion(fixed)) >= 0 {
+			if release.Compare(ecosystem, version, fixed) >= 0 {
 				affected = false
 			}
 		}
 		if last, ok := event["last_affected"]; ok {
-			comparison := semver.Compare(normalizeVersion(version), normalizeVersion(last))
+			comparison := release.Compare(ecosystem, version, last)
 			if comparison <= 0 {
 				affected = true
 			} else {
@@ -247,7 +340,7 @@ func rangeAffects(affectedRange Range, version string) bool {
 			}
 		}
 		if limit, ok := event["limit"]; ok {
-			if semver.Compare(normalizeVersion(version), normalizeVersion(limit)) >= 0 {
+			if release.Compare(ecosystem, version, limit) >= 0 {
 				affected = false
 			}
 		}
@@ -255,7 +348,17 @@ func rangeAffects(affectedRange Range, version string) bool {
 	return affected
 }
 
-func advisoryToFinding(advisory Advisory, modulePath string) model.Finding {
+func versionsEqual(ecosystem model.Ecosystem, left, right string) bool {
+	if ecosystem == "" || ecosystem == model.EcosystemGo {
+		return normalizeVersion(left) == normalizeVersion(right)
+	}
+	if release.Compare(ecosystem, left, right) == 0 {
+		return true
+	}
+	return strings.EqualFold(strings.TrimSpace(left), strings.TrimSpace(right))
+}
+
+func advisoryToFinding(advisory Advisory, ecosystem model.Ecosystem, modulePath string) model.Finding {
 	finding := model.Finding{
 		ID:           advisory.ID,
 		Module:       modulePath,
@@ -281,7 +384,10 @@ func advisoryToFinding(advisory Advisory, modulePath string) model.Finding {
 		for _, affectedRange := range affected.Ranges {
 			for _, event := range affectedRange.Events {
 				if fixed, ok := event["fixed"]; ok {
-					finding.FixedVersions = append(finding.FixedVersions, normalizeVersion(fixed))
+					if ecosystem == "" || ecosystem == model.EcosystemGo {
+						fixed = normalizeVersion(fixed)
+					}
+					finding.FixedVersions = append(finding.FixedVersions, fixed)
 				}
 			}
 		}
