@@ -36,7 +36,8 @@ func DefaultConfig() Config {
 	return fromInternal(config.Default())
 }
 
-// Engine is a language-neutral analysis engine with native Go support.
+// Engine is a language-neutral analysis engine with native Go support and
+// Cargo, NuGet, Composer, and RubyGems adapters.
 type Engine struct {
 	inner *app.Engine
 }
@@ -93,14 +94,24 @@ func (e *Engine) LocateSBOMs(ctx context.Context, dir string) ([]sbom.Candidate,
 	return e.inner.LocateSBOMs(ctx, dir)
 }
 
-// Inspect returns the exported API snapshot for a module release.
+// Inspect returns the exported API snapshot for a Go module release.
 func (e *Engine) Inspect(ctx context.Context, modulePath, version string) (*model.Snapshot, error) {
 	return e.inner.Inspect(ctx, modulePath, version)
 }
 
-// Diff compares two module releases.
+// InspectEcosystem returns the exported API snapshot for an ecosystem release.
+func (e *Engine) InspectEcosystem(ctx context.Context, ecosystem model.Ecosystem, modulePath, version string) (*model.Snapshot, error) {
+	return e.inner.InspectEcosystem(ctx, ecosystem, modulePath, version)
+}
+
+// Diff compares two Go module releases.
 func (e *Engine) Diff(ctx context.Context, modulePath, from, to string) (*model.APIDiff, error) {
 	return e.inner.Diff(ctx, modulePath, from, to)
+}
+
+// DiffEcosystem compares two module releases in an ecosystem.
+func (e *Engine) DiffEcosystem(ctx context.Context, ecosystem model.Ecosystem, modulePath, from, to string) (*model.APIDiff, error) {
+	return e.inner.DiffEcosystem(ctx, ecosystem, modulePath, from, to)
 }
 
 // Scan analyses an SBOM. If repoDir is non-empty, usage analysis is performed.
