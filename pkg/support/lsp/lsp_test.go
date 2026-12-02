@@ -264,6 +264,50 @@ func TestProfileDetectionAndURIs(t *testing.T) {
 	}
 }
 
+func TestNewLanguageProfiles(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"Cargo.toml":    "[package]\nname = \"demo-crate\"\n",
+		"composer.json": `{"name":"vendor/package"}`,
+		"Demo.csproj":   `<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><AssemblyName>Demo</AssemblyName></PropertyGroup></Project>`,
+		"demo.gemspec":  `Gem::Specification.new { |spec| spec.name = "demo-gem" }`,
+		"Gemfile.lock":  "GEM\n  specs:\n",
+	}
+	for name, contents := range files {
+		if err := os.WriteFile(filepath.Join(root, name), []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	profiles := DetectProfiles(root)
+	names := make(map[string]bool)
+	for _, profile := range profiles {
+		names[profile.Name] = true
+	}
+	for _, expected := range []string{"rust", "csharp", "php", "ruby"} {
+		if !names[expected] {
+			t.Errorf("profile %s not detected: %#v", expected, names)
+		}
+	}
+	for alias, expected := range map[string]string{
+		"cargo":    "rust",
+		"dotnet":   "csharp",
+		"nuget":    "csharp",
+		"composer": "php",
+		"gem":      "ruby",
+	} {
+		profile, ok := ProfileByName(alias)
+		if !ok || profile.Name != expected {
+			t.Errorf("alias %s -> %q, %t; want %s", alias, profile.Name, ok, expected)
+		}
+	}
+	if got := ModuleName(root, mustProfile(t, "ruby")); got != "demo-gem" {
+		t.Errorf("ruby module name = %q", got)
+	}
+	if got := ModuleName(root, mustProfile(t, "php")); got != "vendor/package" {
+		t.Errorf("php module name = %q", got)
+	}
+}
+
 func mustProfile(t *testing.T, name string) Profile {
 	t.Helper()
 	profile, ok := ProfileByName(name)

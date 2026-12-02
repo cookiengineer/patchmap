@@ -135,8 +135,23 @@ func (p *Provider) flattenSymbols(ctx context.Context, client *Client, pkg *mode
 		if documentSymbol.Name == "" {
 			continue
 		}
-		if documentSymbol.Kind == SymbolKindFile || documentSymbol.Kind == SymbolKindModule ||
-			documentSymbol.Kind == SymbolKindNamespace || documentSymbol.Kind == SymbolKindPackage {
+		if documentSymbol.Kind == SymbolKindFile {
+			continue
+		}
+		if documentSymbol.Kind == SymbolKindModule || documentSymbol.Kind == SymbolKindNamespace || documentSymbol.Kind == SymbolKindPackage {
+			// Keep the namespace/module hierarchy in symbol keys and recurse
+			// into its children instead of dropping them.
+			childReceiver := receiver
+			if documentSymbol.Name != "" {
+				if childReceiver == "" {
+					childReceiver = documentSymbol.Name
+				} else {
+					childReceiver += "." + documentSymbol.Name
+				}
+			}
+			if len(documentSymbol.Children) > 0 {
+				p.flattenSymbols(ctx, client, pkg, documentSymbol.Children, fileRel, fileAbs, childReceiver, documentSymbol.Kind)
+			}
 			continue
 		}
 		kind := mapSymbolKind(documentSymbol.Kind, parentKind)
@@ -173,11 +188,13 @@ func (p *Provider) flattenSymbols(ctx context.Context, client *Client, pkg *mode
 		}
 		pkg.Symbols = append(pkg.Symbols, symbol)
 
-		childReceiver := ""
+		childReceiver := receiver
 		if isContainerKind(kind) {
-			childReceiver = documentSymbol.Name
-		} else {
-			childReceiver = receiver
+			if receiver == "" {
+				childReceiver = documentSymbol.Name
+			} else {
+				childReceiver = receiver + "." + documentSymbol.Name
+			}
 		}
 		if len(documentSymbol.Children) > 0 && isContainerKind(kind) {
 			p.flattenSymbols(ctx, client, pkg, documentSymbol.Children, fileRel, fileAbs, childReceiver, documentSymbol.Kind)
@@ -366,8 +383,10 @@ func (p *Provider) skipSymbol(name, hover string) bool {
 		return len(runes) == 0 || !unicode.IsUpper(runes[0])
 	case "python":
 		return strings.HasPrefix(name, "_")
-	case "java":
-		return strings.Contains(hover, "private ") && !strings.Contains(hover, "protected ")
+	case "java", "csharp", "php":
+		return strings.Contains(hover, "private ") && !strings.Contains(hover, "protected ") && !strings.Contains(hover, "public ")
+	case "ruby":
+		return strings.HasPrefix(name, "_") || (strings.Contains(hover, "private ") && !strings.Contains(hover, "public "))
 	default:
 		return strings.HasPrefix(name, "__")
 	}
@@ -433,7 +452,8 @@ func skipSourceDirectory(name string) bool {
 	}
 	switch strings.ToLower(name) {
 	case "vendor", "node_modules", "build", "target", "testdata",
-		"venv", "site-packages", "__pycache__", "tox", "gradle":
+		"venv", "site-packages", "__pycache__", "tox", "gradle",
+		"bin", "obj", "coverage", ".bundle", "tmp", "dist":
 		return true
 	default:
 		return false
@@ -444,11 +464,17 @@ func isTestFile(path string) bool {
 	lower := strings.ToLower(filepath.ToSlash(path))
 	base := filepath.Base(lower)
 	return strings.HasSuffix(base, "_test.go") ||
+		strings.HasSuffix(base, "_test.rs") ||
+		strings.HasSuffix(base, "_spec.rb") ||
 		strings.HasPrefix(base, "test_") ||
 		strings.Contains(base, ".test.") ||
 		strings.Contains(base, ".spec.") ||
+		strings.Contains(base, ".tests.cs") ||
+		strings.Contains(base, ".test.cs") ||
+		strings.HasSuffix(base, "test.php") ||
 		strings.Contains(lower, "/test/") ||
-		strings.Contains(lower, "/tests/")
+		strings.Contains(lower, "/tests/") ||
+		strings.Contains(lower, "/spec/")
 }
 
 func packageName(relativeFile string) string {

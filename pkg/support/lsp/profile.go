@@ -6,6 +6,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 
@@ -15,6 +16,7 @@ import (
 // Profile describes one language-server integration.
 type Profile struct {
 	Name         string          `json:"name"`
+	Aliases      []string        `json:"aliases,omitempty"`
 	Ecosystem    model.Ecosystem `json:"ecosystem"`
 	LanguageID   string          `json:"language_id"`
 	Extensions   []string        `json:"extensions"`
@@ -26,9 +28,16 @@ type Profile struct {
 	Experimental bool            `json:"experimental,omitempty"`
 }
 
-// Detect reports whether the profile's root markers are present.
+// Detect reports whether the profile's root markers are present. Markers may
+// be globs, which is required for platforms such as .NET and Ruby.
 func (p Profile) Detect(root string) bool {
 	for _, marker := range p.RootMarkers {
+		if strings.ContainsAny(marker, "*?[") {
+			if matches, _ := filepath.Glob(filepath.Join(root, marker)); len(matches) > 0 {
+				return true
+			}
+			continue
+		}
 		if _, err := os.Stat(filepath.Join(root, marker)); err == nil {
 			return true
 		}
@@ -70,14 +79,22 @@ func (p Profile) PackagePath(module, relativeFile string) string {
 	if module == "" {
 		module = filepath.Base(filepath.Dir(relativeFile))
 	}
-	if p.Ecosystem == model.EcosystemGo {
+	switch p.Ecosystem {
+	case model.EcosystemGo:
 		dir := filepath.ToSlash(filepath.Dir(relativeFile))
 		if dir == "." {
 			return module
 		}
 		return strings.TrimRight(module, "/") + "/" + dir
+	case model.EcosystemCargo, model.EcosystemComposer, model.EcosystemNuGet, model.EcosystemRubyGems:
+		dir := filepath.ToSlash(filepath.Dir(relativeFile))
+		if dir == "." {
+			return module
+		}
+		return strings.TrimRight(module, "/") + "/" + dir
+	default:
+		return module
 	}
-	return module
 }
 
 // BuiltinProfiles returns the supported language profiles.
@@ -128,6 +145,46 @@ func BuiltinProfiles() []Profile {
 			Command:     "pyright-langserver",
 			Args:        []string{"--stdio"},
 		},
+		{
+			Name:        "rust",
+			Aliases:     []string{"cargo"},
+			Ecosystem:   model.EcosystemCargo,
+			LanguageID:  "rust",
+			Extensions:  []string{".rs"},
+			RootMarkers: []string{"Cargo.toml", "rust-project.json"},
+			Command:     "rust-analyzer",
+		},
+		{
+			Name:         "csharp",
+			Aliases:      []string{"dotnet", "nuget"},
+			Ecosystem:    model.EcosystemNuGet,
+			LanguageID:   "csharp",
+			Extensions:   []string{".cs"},
+			RootMarkers:  []string{"*.sln", "*.slnf", "*.csproj", "*.fsproj", "global.json", "Directory.Build.props"},
+			Command:      "csharp-ls",
+			Experimental: true,
+		},
+		{
+			Name:         "php",
+			Aliases:      []string{"composer"},
+			Ecosystem:    model.EcosystemComposer,
+			LanguageID:   "php",
+			Extensions:   []string{".php"},
+			RootMarkers:  []string{"composer.json"},
+			Command:      "intelephense",
+			Args:         []string{"--stdio"},
+			Experimental: true,
+		},
+		{
+			Name:         "ruby",
+			Aliases:      []string{"gem", "rubygems"},
+			Ecosystem:    model.EcosystemRubyGems,
+			LanguageID:   "ruby",
+			Extensions:   []string{".rb"},
+			RootMarkers:  []string{"Gemfile", "*.gemspec", ".ruby-version"},
+			Command:      "ruby-lsp",
+			Experimental: true,
+		},
 	}
 }
 
@@ -137,6 +194,11 @@ func ProfileByName(name string) (Profile, bool) {
 	for _, profile := range BuiltinProfiles() {
 		if strings.EqualFold(profile.Name, name) {
 			return profile, true
+		}
+		for _, alias := range profile.Aliases {
+			if strings.EqualFold(alias, name) {
+				return profile, true
+			}
 		}
 	}
 	return Profile{}, false
@@ -203,8 +265,108 @@ func ModuleName(root string, profile Profile) string {
 				}
 			}
 		}
+	case "rust":
+		if name := cargoModuleName(cleanRoot); name != "" {
+			return name
+		}
+	case "csharp":
+		if name := csprojModuleName(cleanRoot); name != "" {
+			return name
+		}
+	case "php":
+		if name := composerModuleName(cleanRoot); name != "" {
+			return name
+		}
+	case "ruby":
+		if name := gemspecModuleName(cleanRoot); name != "" {
+			return name
+		}
 	}
 	return filepath.Base(filepath.Clean(cleanRoot))
+}
+
+func cargoModuleName(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "Cargo.toml"))
+	if err != nil {
+		return ""
+	}
+	inPackage := false
+	for _, line := range strings.Split(string(data), "\n") {
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "[") {
+			inPackage = line == "[package]"
+			continue
+		}
+		if inPackage && strings.HasPrefix(line, "name") {
+			if _, value, ok := strings.Cut(line, "="); ok {
+				return strings.Trim(strings.TrimSpace(value), `"'`)
+			}
+		}
+	}
+	return ""
+}
+
+func csprojModuleName(root string) string {
+	for _, pattern := range []string{"*.csproj", "*.fsproj", "*.vbproj"} {
+		matches, _ := filepath.Glob(filepath.Join(root, pattern))
+		if len(matches) == 0 {
+			continue
+		}
+		sort.Strings(matches)
+		data, err := os.ReadFile(matches[0])
+		if err != nil {
+			continue
+		}
+		var project struct {
+			PropertyGroups []struct {
+				AssemblyName string `xml:"AssemblyName"`
+				PackageID    string `xml:"PackageId"`
+			} `xml:"PropertyGroup"`
+		}
+		if xml.Unmarshal(data, &project) == nil {
+			for _, group := range project.PropertyGroups {
+				if group.PackageID != "" {
+					return strings.TrimSpace(group.PackageID)
+				}
+			}
+			for _, group := range project.PropertyGroups {
+				if group.AssemblyName != "" {
+					return strings.TrimSpace(group.AssemblyName)
+				}
+			}
+		}
+		return strings.TrimSuffix(filepath.Base(matches[0]), filepath.Ext(matches[0]))
+	}
+	return ""
+}
+
+func composerModuleName(root string) string {
+	data, err := os.ReadFile(filepath.Join(root, "composer.json"))
+	if err != nil {
+		return ""
+	}
+	var manifest struct {
+		Name string `json:"name"`
+	}
+	if json.Unmarshal(data, &manifest) == nil {
+		return manifest.Name
+	}
+	return ""
+}
+
+func gemspecModuleName(root string) string {
+	matches, _ := filepath.Glob(filepath.Join(root, "*.gemspec"))
+	pattern := regexp.MustCompile(`(?:spec|s)\.name\s*=\s*["']([^"']+)["']`)
+	for _, path := range matches {
+		data, err := os.ReadFile(path)
+		if err != nil {
+			continue
+		}
+		if match := pattern.FindStringSubmatch(string(data)); match != nil {
+			return match[1]
+		}
+	}
+	return ""
 }
 
 func mavenModuleName(root string) string {
